@@ -37,6 +37,32 @@ export component TextPanel inherits VerticalLayout {
     in property <SelectedClipData> selected;
     /// The faces this build bundles.
     in property <[string]> families: ["Hanken Grotesk"];
+    /// The motion kinds, in MotionKind's own order: a kind's place here is
+    /// the number the document and the renderer use for it.
+    property <[string]> motion-kinds: [
+        I18n.t("motion.none"),
+        I18n.t("motion.fade"),
+        I18n.t("motion.rise"),
+        I18n.t("motion.drop"),
+        I18n.t("motion.slideUp"),
+        I18n.t("motion.slideDown"),
+        I18n.t("motion.slideLeft"),
+        I18n.t("motion.slideRight"),
+        I18n.t("motion.zoomIn"),
+        I18n.t("motion.zoomOut"),
+        I18n.t("motion.pop"),
+        I18n.t("motion.spin"),
+        I18n.t("motion.typewriter"),
+        I18n.t("motion.wave"),
+        I18n.t("motion.sway"),
+        I18n.t("motion.pulse"),
+        I18n.t("motion.wipe"),
+        I18n.t("motion.blurIn"),
+        I18n.t("motion.flip"),
+        I18n.t("motion.swing"),
+        I18n.t("motion.squash"),
+        I18n.t("motion.jitter"),
+    ];
 
     callback set(field: ClipField, value: float);
     callback set-text(field: ClipTextField, value: string);
@@ -271,21 +297,122 @@ export component TextPanel inherits VerticalLayout {
     }
 
     // ── motion ───────────────────────────────────────────────────────────
-    // A title's In and Out: the picture ramps the engine already runs for
-    // transitions, pointed at the whole title. Half a second either side
-    // is the default a person means by "fade"; the clip's own length is the
-    // ceiling, since longer ramps would overlap.
+    // A title's entrance, exit and loop, and the In/Out fades the engine
+    // already runs for transitions. The moves read the clip's own clock, so
+    // half a second is half a second wherever the title sits.
     Section {
         motion := SectionHeader {
             title: I18n.t("textPanel.motion");
             collapsible: true;
-            summary: (root.selected.fade-in == 0 && root.selected.fade-out == 0)
+            summary: (root.selected.motion-enter == 0 && root.selected.motion-exit == 0
+                && root.selected.motion-loop == 0)
                 ? I18n.t("common.none")
-                : InspectorFmt.format(ParamFormat.seconds2, root.selected.fade-in)
-                + " / " + InspectorFmt.format(ParamFormat.seconds2, root.selected.fade-out);
+                : root.motion-kinds[root.selected.motion-enter] + " · "
+                + root.motion-kinds[root.selected.motion-loop];
         }
 
         if motion.open: SectionBody {
+            Row {
+                label: I18n.t("textPanel.enter");
+                label-width: root.label-w;
+                Select {
+                    options: root.motion-kinds;
+                    current: root.selected.motion-enter;
+                    changed(index) => {
+                        root.set(ClipField.motion-enter, index);
+                        root.commit();
+                    }
+                }
+            }
+
+            Row {
+                label: I18n.t("textPanel.exit");
+                label-width: root.label-w;
+                Select {
+                    options: root.motion-kinds;
+                    current: root.selected.motion-exit;
+                    changed(index) => {
+                        root.set(ClipField.motion-exit, index);
+                        root.commit();
+                    }
+                }
+            }
+
+            Row {
+                label: I18n.t("textPanel.loop");
+                label-width: root.label-w;
+                Select {
+                    options: root.motion-kinds;
+                    current: root.selected.motion-loop;
+                    changed(index) => {
+                        root.set(ClipField.motion-loop, index);
+                        root.commit();
+                    }
+                }
+            }
+
+            Param {
+                label: I18n.t("textPanel.enterTime");
+                rail: true;
+                value: root.selected.motion-enter-duration;
+                minimum: 0;
+                maximum: root.fade-limit;
+                step: 0.05;
+                default-value: 0.5;
+                fmt: ParamFormat.seconds2;
+                unit: "s";
+                changed(v) => { root.set(ClipField.motion-enter-duration, v); root.commit(); }
+            }
+
+            Param {
+                label: I18n.t("textPanel.exitTime");
+                rail: true;
+                value: root.selected.motion-exit-duration;
+                minimum: 0;
+                maximum: root.fade-limit;
+                step: 0.05;
+                default-value: 0.5;
+                fmt: ParamFormat.seconds2;
+                unit: "s";
+                changed(v) => { root.set(ClipField.motion-exit-duration, v); root.commit(); }
+            }
+
+            Param {
+                label: I18n.t("textPanel.travel");
+                rail: true;
+                value: root.selected.motion-amount;
+                minimum: 0;
+                maximum: 0.5;
+                step: 0.005;
+                default-value: 0.06;
+                fmt: ParamFormat.height;
+                changed(v) => { root.set(ClipField.motion-amount, v); root.commit(); }
+            }
+
+            Param {
+                label: I18n.t("textPanel.stagger");
+                rail: true;
+                value: root.selected.motion-stagger;
+                minimum: 0;
+                maximum: 1;
+                step: 0.05;
+                default-value: 0.25;
+                fmt: ParamFormat.fraction;
+                changed(v) => { root.set(ClipField.motion-stagger, v); root.commit(); }
+            }
+
+            Param {
+                label: I18n.t("textPanel.loopSpeed");
+                rail: true;
+                value: root.selected.motion-loop-speed;
+                minimum: 0;
+                maximum: 5;
+                step: 0.05;
+                default-value: 0.5;
+                fmt: ParamFormat.rate-hz;
+                changed(v) => { root.set(ClipField.motion-loop-speed, v); root.commit(); }
+            }
+
             Param {
                 label: I18n.t("clipInspector.fadeIn");
                 rail: true;

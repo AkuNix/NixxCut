@@ -22,7 +22,9 @@
 
 pub mod chains;
 pub mod flatten;
+mod motion;
 mod resolve;
+pub use motion::title_motion_pass;
 
 use resolve::{
     BuiltTimeline, TransitionSpan, Treatment, animation_of, build_timeline, quantise, quantise_at,
@@ -244,6 +246,11 @@ pub struct ExportClip {
     /// it back through `reveal_order()`.
     #[serde(skip)]
     pub reveal_map: Option<Arc<RevealMap>>,
+    /// A title's entrance, exit and loop, as the document holds it. The
+    /// host sets it on the still it paints in place of the text clip; a
+    /// pass built from it moves the whole painted block. See `motion`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<nixxcut_project::model::TitleMotion>,
     /// What fills the frame behind the picture where it does not reach, as
     /// the flattener resolved it - the clip's own background or its
     /// timeline's, for a picture on the lowest picture lane; absent for
@@ -346,6 +353,7 @@ impl ExportClip {
             motion_dir: String::new(),
             highlighted: false,
             reveal_map: None,
+            motion: None,
             backdrop: None,
         }
     }
@@ -1631,6 +1639,7 @@ fn render_picture(
         ranges,
         chains,
         reveal_maps,
+        motions,
         cutouts,
         stabilized,
         highlight: _,
@@ -1725,7 +1734,7 @@ fn render_picture(
                     layer,
                     frame,
                     tracks.get(&layer.clip).copied().unwrap_or(0),
-                    passes_at(&chains, &reveal_maps, &timeline, layer.clip, time),
+                    passes_at(&chains, &reveal_maps, &motions, &timeline, layer.clip, time),
                     geometry.get(&layer.clip),
                     shapes_at(&shapes, layer, time, rate),
                     stabilized.get(&layer.clip),
@@ -1793,7 +1802,7 @@ fn render_picture(
                     layer,
                     std::sync::Arc::new(frame),
                     tracks.get(&layer.clip).copied().unwrap_or(0),
-                    passes_at(&chains, &reveal_maps, &timeline, layer.clip, time),
+                    passes_at(&chains, &reveal_maps, &motions, &timeline, layer.clip, time),
                     geometry.get(&layer.clip),
                     shapes_at(&shapes, layer, time, rate),
                     stabilized.get(&layer.clip),
@@ -1887,17 +1896,24 @@ fn progress_due(index: i64, since: std::time::Duration) -> bool {
 fn passes_at(
     chains: &HashMap<ClipId, Vec<AppliedFilter>>,
     reveal_maps: &HashMap<ClipId, Arc<RevealMap>>,
+    motions: &HashMap<ClipId, nixxcut_project::model::TitleMotion>,
     timeline: &Timeline,
     clip: ClipId,
     time: Rational,
 ) -> Vec<ShaderPass> {
-    let Some(effects) = chains.get(&clip) else {
-        return Vec::new();
-    };
-    let at = timeline
-        .clip(clip)
-        .map_or(0.0, |engine_clip| engine_clip.fraction_at(time));
-    Catalogue::builtin().shader_passes_at(effects, at, reveal_maps.get(&clip).cloned())
+    let mut passes = chains
+        .get(&clip)
+        .map(|effects| {
+            let at = timeline
+                .clip(clip)
+                .map_or(0.0, |engine_clip| engine_clip.fraction_at(time));
+            Catalogue::builtin().shader_passes_at(effects, at, reveal_maps.get(&clip).cloned())
+        })
+        .unwrap_or_default();
+    if let Some(motion) = motions.get(&clip) {
+        passes.extend(title_motion_pass(motion, reveal_maps.get(&clip).cloned()));
+    }
+    passes
 }
 
 /// Only the shader clock moves. Planning, source decoding, animated effect
@@ -2246,6 +2262,7 @@ pub fn preview_sources_of(
         ranges: _,
         chains,
         reveal_maps,
+        motions,
         cutouts,
         stabilized,
         highlight,
@@ -2287,7 +2304,7 @@ pub fn preview_sources_of(
                     layer,
                     frame,
                     tracks.get(&layer.clip).copied().unwrap_or(0),
-                    passes_at(chains, reveal_maps, timeline, layer.clip, time),
+                    passes_at(chains, reveal_maps, motions, timeline, layer.clip, time),
                     geometry.get(&layer.clip),
                     shapes_at(shapes, layer, time, rate),
                     stabilized.get(&layer.clip),
@@ -2601,6 +2618,40 @@ mod tests {
             kind: kind.to_owned(),
             duration,
         })
+    }
+
+    #[test]
+    fn a_title_with_motion_reaches_the_built_timeline() {
+        use nixxcut_project::model::{MotionKind, TitleMotion};
+        let mut title = clip("image", 0, 0.0, 4.0, 0.0);
+        title.motion = Some(TitleMotion {
+            enter: MotionKind::Rise,
+            ..TitleMotion::default()
+        });
+        let request = ExportRequest {
+            output: String::new(),
+            width: 640,
+            height: 360,
+            rate_num: 30,
+            rate_den: 1,
+            crf: 18,
+            preset: String::new(),
+            codec: VideoCodec::H264,
+            ten_bit: false,
+            rate_mode: RateMode::Vbr,
+            bitrate_kbps: 0,
+            color_range: nixxcut_media::ColorRange::Limited,
+            color_space: ColorSpace::Sdr,
+            hdr: false,
+            effect_time_offset: 0.0,
+            clips: Vec::new(),
+        };
+        let built = resolve::build_timeline(&request, FrameRate::THIRTY, &[&title], Vec::new());
+        assert_eq!(built.motions.len(), 1, "the title's motion is carried");
+        assert_eq!(
+            built.motions.values().next().expect("the motion").enter,
+            MotionKind::Rise
+        );
     }
 
     /// The monitor draws a wipe and a fade to black as the export does:

@@ -1558,6 +1558,9 @@ fn clip_commands(id: &str, before: &Clip, after: &Clip) -> Vec<Command> {
     if after.fade_out != before.fade_out {
         patch.fade_out = Some(after.fade_out);
     }
+    if after.motion != before.motion {
+        patch.motion = Some(after.motion);
+    }
     if after.opacity != before.opacity {
         patch.opacity = Some(after.opacity);
     }
@@ -5310,6 +5313,42 @@ impl Studio {
                 }
                 ClipField::FadeIn => clip.fade_in = value.clamp(0.0, clip.duration / 2.0),
                 ClipField::FadeOut => clip.fade_out = value.clamp(0.0, clip.duration / 2.0),
+                // A title's motion: the kinds are MotionKind's places in
+                // `MotionKind::ALL`, the numbers tidy against the clip.
+                ClipField::MotionEnter => {
+                    clip.motion.enter = model::MotionKind::from_index(value as i64);
+                }
+                ClipField::MotionExit => {
+                    clip.motion.exit = model::MotionKind::from_index(value as i64);
+                }
+                ClipField::MotionLoop => {
+                    clip.motion.looping = model::MotionKind::from_index(value as i64);
+                }
+                ClipField::MotionEnterDuration => {
+                    clip.motion.enter_duration = value;
+                    let span = clip.duration;
+                    clip.motion = clip.motion.tidy(span);
+                }
+                ClipField::MotionExitDuration => {
+                    clip.motion.exit_duration = value;
+                    let span = clip.duration;
+                    clip.motion = clip.motion.tidy(span);
+                }
+                ClipField::MotionStagger => {
+                    clip.motion.stagger = value;
+                    let span = clip.duration;
+                    clip.motion = clip.motion.tidy(span);
+                }
+                ClipField::MotionAmount => {
+                    clip.motion.amount = value;
+                    let span = clip.duration;
+                    clip.motion = clip.motion.tidy(span);
+                }
+                ClipField::MotionLoopSpeed => {
+                    clip.motion.loop_speed = value;
+                    let span = clip.duration;
+                    clip.motion = clip.motion.tidy(span);
+                }
                 ClipField::FontSize => text.font_size = value.clamp(0.01, 0.5),
                 ClipField::FontWeight => text.font_weight = value.clamp(100.0, 900.0),
                 ClipField::Italic => text.italic = value != 0.0,
@@ -10379,6 +10418,14 @@ impl Studio {
             mask_feather: shown(clip, model::KeyProperty::MaskFeather, at) as f32,
             fade_in: clip.fade_in as f32,
             fade_out: clip.fade_out as f32,
+            motion_enter: clip.motion.enter.index() as i32,
+            motion_exit: clip.motion.exit.index() as i32,
+            motion_loop: clip.motion.looping.index() as i32,
+            motion_enter_duration: clip.motion.enter_duration as f32,
+            motion_exit_duration: clip.motion.exit_duration as f32,
+            motion_stagger: clip.motion.stagger as f32,
+            motion_amount: clip.motion.amount as f32,
+            motion_loop_speed: clip.motion.loop_speed as f32,
             content: text.content.as_str().into(),
             font_family: text.font_family.trim_matches('"').into(),
             family_row: family_row.unwrap_or(0) as i32,
@@ -12422,7 +12469,10 @@ mod tests {
         assert!(knob.prev && knob.next, "a key either side");
         assert!((knob.value - 20.0).abs() < 1e-3, "halfway along the ride");
         let knob = knob(false).expect("the knob is drawn");
-        assert!(!knob.keyable && !knob.keyed, "the sound chain takes no keys");
+        assert!(
+            !knob.keyable && !knob.keyed,
+            "the sound chain takes no keys"
+        );
     }
 
     /// A typed frame is even on both sides and inside the limits.

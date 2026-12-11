@@ -1733,6 +1733,182 @@ pub mod ranges {
     }
 }
 
+/// One move a title's words can make: how they arrive, how they leave, or
+/// how they keep moving while they are on screen. Every kind is a small,
+/// tuned move - a word leaves by a fraction of the frame, never a full
+/// screen - so a title animated with one still reads as a title.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MotionKind {
+    /// No motion.
+    #[default]
+    None,
+    /// The words fade up in place.
+    Fade,
+    /// The words rise into place from below.
+    Rise,
+    /// The words drop into place from above.
+    Drop,
+    /// The words slide up into place.
+    SlideUp,
+    /// The words slide down into place.
+    SlideDown,
+    /// The words slide left into place.
+    SlideLeft,
+    /// The words slide right into place.
+    SlideRight,
+    /// The words grow into place.
+    ZoomIn,
+    /// The words settle from larger than themselves.
+    ZoomOut,
+    /// The words pop in with a slight overshoot.
+    Pop,
+    /// The words turn into place, a few degrees rather than a full spin.
+    Spin,
+    /// The words appear one after another in reading order.
+    Typewriter,
+    /// The words drift on a slow wave.
+    Wave,
+    /// The words rock gently about their centres.
+    Sway,
+    /// The words breathe, a hair larger and smaller.
+    Pulse,
+    /// The words are uncovered by a moving edge, in reading order.
+    Wipe,
+    /// The words come into focus from a soft blur.
+    BlurIn,
+    /// The words turn over about their horizontal midline.
+    Flip,
+    /// The words swing about their tops.
+    Swing,
+    /// The words settle from squashed.
+    Squash,
+    /// The words shiver, a pixel or two.
+    Jitter,
+}
+
+impl MotionKind {
+    /// Every kind, in the order the inspector lists them. A kind's place
+    /// here is the number the UI and the shader both use for it, so the two
+    /// lists cannot drift: `motion.rs` codes the shader from this.
+    pub const ALL: [MotionKind; 22] = [
+        MotionKind::None,
+        MotionKind::Fade,
+        MotionKind::Rise,
+        MotionKind::Drop,
+        MotionKind::SlideUp,
+        MotionKind::SlideDown,
+        MotionKind::SlideLeft,
+        MotionKind::SlideRight,
+        MotionKind::ZoomIn,
+        MotionKind::ZoomOut,
+        MotionKind::Pop,
+        MotionKind::Spin,
+        MotionKind::Typewriter,
+        MotionKind::Wave,
+        MotionKind::Sway,
+        MotionKind::Pulse,
+        MotionKind::Wipe,
+        MotionKind::BlurIn,
+        MotionKind::Flip,
+        MotionKind::Swing,
+        MotionKind::Squash,
+        MotionKind::Jitter,
+    ];
+
+    /// This kind's place in [`MotionKind::ALL`].
+    pub fn index(self) -> usize {
+        MotionKind::ALL
+            .iter()
+            .position(|kind| *kind == self)
+            .unwrap_or(0)
+    }
+
+    /// The kind at `index`, or none for a number no kind has.
+    pub fn from_index(index: i64) -> MotionKind {
+        usize::try_from(index)
+            .ok()
+            .and_then(|index| MotionKind::ALL.get(index).copied())
+            .unwrap_or_default()
+    }
+}
+
+/// A title's motion, as a whole: the move that brings the words in, the one
+/// that takes them out, and the one that keeps them alive in between.
+///
+/// Times are seconds from the clip's own edges, and not fractions of it:
+/// a title carried from one cut to another keeps its half-second entrance,
+/// which is what the eye was shown. `amount` is how far the move travels,
+/// as a fraction of the frame's height, so a move composed against 1080p
+/// travels the same distance at 4K.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TitleMotion {
+    /// The words' entrance.
+    pub enter: MotionKind,
+    /// The words' exit.
+    pub exit: MotionKind,
+    /// What the words do while they are on screen.
+    pub looping: MotionKind,
+    /// Seconds the entrance covers.
+    pub enter_duration: f64,
+    /// Seconds the exit covers.
+    pub exit_duration: f64,
+    /// How much the words are held back from each other, `0..=1` of the
+    /// entrance or exit: zero moves every word together, one lets the last
+    /// word start only as the first is done.
+    pub stagger: f64,
+    /// How far a move travels, as a fraction of the frame's height, in
+    /// `0..=0.5`.
+    pub amount: f64,
+    /// Cycles a second the loop moves at.
+    pub loop_speed: f64,
+}
+
+impl Default for TitleMotion {
+    fn default() -> Self {
+        Self {
+            enter: MotionKind::None,
+            exit: MotionKind::None,
+            looping: MotionKind::None,
+            enter_duration: 0.5,
+            exit_duration: 0.5,
+            stagger: 0.25,
+            amount: 0.06,
+            loop_speed: 0.5,
+        }
+    }
+}
+
+impl TitleMotion {
+    /// True when the title is still: what leaves the field out of a
+    /// document, so a title nobody animated costs nothing anywhere.
+    pub fn is_off(&self) -> bool {
+        self.enter == MotionKind::None
+            && self.exit == MotionKind::None
+            && self.looping == MotionKind::None
+    }
+
+    /// Every number pulled into the range an edit holds it to, against a
+    /// clip `duration` seconds long: a hand-edited entrance longer than the
+    /// clip becomes the clip, and a move that would cross half the frame is
+    /// held at half.
+    pub fn tidy(mut self, duration: f64) -> TitleMotion {
+        fn finite(value: f64, fallback: f64) -> f64 {
+            if value.is_finite() { value } else { fallback }
+        }
+        let span = duration.max(ranges::MIN_CLIP_DURATION);
+        self.enter_duration = finite(self.enter_duration, 0.5).clamp(0.0, span);
+        self.exit_duration = finite(self.exit_duration, 0.5).clamp(0.0, span);
+        self.stagger = finite(self.stagger, 0.0).clamp(0.0, 1.0);
+        self.amount = finite(self.amount, 0.06).clamp(0.0, 0.5);
+        self.loop_speed = finite(self.loop_speed, 0.5).clamp(0.0, 5.0);
+        self
+    }
+}
+
 /// One placed piece of a timeline: a stretch of media (or a title) with its
 /// timing, mix, transform, and effects. Everything an edit decision touches
 /// lives here, which is why most commands are clip commands.
@@ -1865,6 +2041,11 @@ pub struct Clip {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(deserialize_with = "wire::maybe")]
     pub text: Option<TextStyle>,
+    /// The words' motion, when this is a text clip: how they arrive, how
+    /// they leave and how they keep moving between; see [`TitleMotion`].
+    /// Absent means still, which is what every document before it says.
+    #[serde(skip_serializing_if = "TitleMotion::is_off")]
+    pub motion: TitleMotion,
     /// The figure, when this is a shape clip.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(deserialize_with = "wire::maybe")]
@@ -1974,6 +2155,7 @@ impl Clip {
             transition_in: None,
             enhanced: None,
             text: None,
+            motion: TitleMotion::default(),
             shape: None,
             background: None,
             extra: Map::new(),
@@ -2051,6 +2233,7 @@ impl Clip {
             }
         }
         self.text = self.text.take().map(TextStyle::tidy);
+        self.motion = self.motion.tidy(self.duration);
         self.shape = self.shape.take().map(ShapeStyle::tidy);
         self.background = self.background.take().map(Background::tidy);
         if self.muted == Some(false) {
@@ -2805,5 +2988,55 @@ impl Timeline {
             .iter()
             .map(|clip| clip.start + clip.duration)
             .fold(0.0, f64::max)
+    }
+}
+
+#[cfg(test)]
+mod motion_tests {
+    use super::*;
+
+    #[test]
+    fn a_still_title_writes_no_motion() {
+        let clip = Clip::default();
+        let json = serde_json::to_value(&clip).expect("serialises");
+        assert!(
+            json.get("motion").is_none(),
+            "a still title carries no motion field: {json}"
+        );
+        let back: Clip = serde_json::from_value(json).expect("reads");
+        assert!(back.motion.is_off());
+    }
+
+    #[test]
+    fn a_motion_round_trips_by_name() {
+        let mut clip = Clip::default();
+        clip.motion.enter = MotionKind::Rise;
+        clip.motion.exit = MotionKind::Fade;
+        clip.motion.looping = MotionKind::Wave;
+        let json = serde_json::to_value(&clip).expect("serialises");
+        assert_eq!(json["motion"]["enter"], "rise");
+        assert_eq!(json["motion"]["exit"], "fade");
+        assert_eq!(json["motion"]["looping"], "wave");
+        let back: Clip = serde_json::from_value(json).expect("reads");
+        assert_eq!(back.motion, clip.motion);
+    }
+
+    #[test]
+    fn motion_is_held_in_range() {
+        let motion = TitleMotion {
+            enter: MotionKind::Pop,
+            enter_duration: 900.0,
+            exit_duration: f64::NAN,
+            stagger: 4.0,
+            amount: 0.9,
+            loop_speed: -2.0,
+            ..TitleMotion::default()
+        }
+        .tidy(2.0);
+        assert_eq!(motion.enter_duration, 2.0);
+        assert_eq!(motion.exit_duration, 0.5);
+        assert_eq!(motion.stagger, 1.0);
+        assert_eq!(motion.amount, 0.5);
+        assert_eq!(motion.loop_speed, 0.0);
     }
 }

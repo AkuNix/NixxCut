@@ -313,6 +313,11 @@ impl Titles {
                         Painting::Title(_) => Some(Arc::clone(&art.reveal)),
                         Painting::Shape(_) => None,
                     },
+                    // A shape has no words, so its motion is a whole-shape
+                    // move too; the pass reads the painted picture either
+                    // way. Still titles leave it off the wire entirely.
+                    motion: (clip.kind == ModelClipKind::Text && !clip.motion.is_off())
+                        .then_some(clip.motion),
                     ..ExportClip::blank(ClipKind::Image, clip.start, clip.duration, index)
                 },
                 block: art.block,

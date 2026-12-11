@@ -190,6 +190,12 @@ export enum ClipField {
     /// and the edge's softness 0..1
     mask-shape, mask-invert,
     mask-x, mask-y, mask-width, mask-height, mask-rotation, mask-roundness, mask-feather,
+    /// a title's motion: entrance, exit and loop as MotionKind numbers, and
+    /// its numbers - seconds, the stagger 0..1 and the travel as a fraction
+    /// of the frame's height
+    motion-enter, motion-exit, motion-loop,
+    motion-enter-duration, motion-exit-duration,
+    motion-stagger, motion-amount, motion-loop-speed,
 }
 
 /// One keyable property's state at the playhead, as the inspector needs it.
@@ -402,6 +408,15 @@ export struct SelectedClipData {
     mask-feather: float,
     fade-in: float,
     fade-out: float,
+    /// the title's motion - see ClipField.motion-enter; 0 is none
+    motion-enter: int,
+    motion-exit: int,
+    motion-loop: int,
+    motion-enter-duration: float,
+    motion-exit-duration: float,
+    motion-stagger: float,
+    motion-amount: float,
+    motion-loop-speed: float,
 
     // the cutout: 0 none, 1 automatic, 2 custom; what it keeps, 0 auto,
     // 1 person, 2 object; how soft its edge is; how many strokes it

@@ -5151,4 +5151,68 @@ mod tests {
             crate::delete_to_playhead(timeline, &gone, 5.0, PlayheadSide::Left, false).is_none()
         );
     }
+
+    #[test]
+    fn a_title_motion_patch_replaces_and_clears_whole() {
+        use crate::model::{MotionKind, TitleMotion};
+        let (mut editor, _, clip_id) = fixture();
+        let span = editor
+            .project()
+            .active()
+            .clip(&clip_id)
+            .expect("clip")
+            .duration;
+        let wanted = TitleMotion {
+            enter: MotionKind::Rise,
+            exit: MotionKind::Fade,
+            looping: MotionKind::Wave,
+            enter_duration: span * 10.0,
+            stagger: 3.0,
+            ..TitleMotion::default()
+        };
+        editor
+            .apply(Command::UpdateClip {
+                clip_id: clip_id.clone(),
+                patch: ClipPatch {
+                    motion: Some(wanted),
+                    ..ClipPatch::default()
+                },
+            })
+            .expect("applies");
+        let held = editor
+            .project()
+            .active()
+            .clip(&clip_id)
+            .expect("clip")
+            .motion;
+        assert_eq!(held.enter, MotionKind::Rise);
+        assert_eq!(held.enter_duration, span, "held to the clip");
+        assert_eq!(held.stagger, 1.0);
+
+        let document = editor.to_document(&settings());
+        let clip = &document["timelines"][0]["clips"][0];
+        assert_eq!(clip["motion"]["enter"], "rise");
+        assert_eq!(clip["motion"]["enterDuration"], span);
+
+        editor
+            .apply(Command::UpdateClip {
+                clip_id: clip_id.clone(),
+                patch: ClipPatch {
+                    motion: Some(TitleMotion::default()),
+                    ..ClipPatch::default()
+                },
+            })
+            .expect("applies");
+        assert!(
+            editor
+                .project()
+                .active()
+                .clip(&clip_id)
+                .expect("clip")
+                .motion
+                .is_off()
+        );
+        let document = editor.to_document(&settings());
+        assert!(document["timelines"][0]["clips"][0].get("motion").is_none());
+    }
 }
