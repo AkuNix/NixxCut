@@ -753,6 +753,37 @@ fn a_pass_reads_its_layers_clip_relative_time() {
     );
 }
 
+/// A pass reads how far through its clip it is: half a four-second clip
+/// at two seconds in is half, and a layer with no clip of its own is
+/// always finished, never stuck at its first frame.
+#[test]
+fn a_pass_reads_its_layers_clip_progress() {
+    let Some(mut gpu) = gpu() else { return };
+    let body = "fn effect(uv: vec2<f32>) -> vec4<f32> { if (abs(clip_progress() - 0.5) < 0.001) { return vec4<f32>(0.0, 1.0, 0.0, 1.0); } return vec4<f32>(1.0, 0.0, 0.0, 1.0); }";
+    let mut timed = layer(solid(4, 4, [0, 0, 0, 255]));
+    timed.clip_start = nixxcut_core::time::Rational::approximate(2.0).expect("a rational");
+    timed.clip_duration = nixxcut_core::time::Rational::approximate(4.0).expect("a rational");
+    timed.effects = vec![package("test.clipprogress", body, "", &[], 1.0)];
+    let mut p = plan(4, 4, vec![timed]);
+    p.time = nixxcut_core::time::Rational::approximate(4.0).expect("a rational");
+    let out = gpu.render(&p);
+    assert_eq!(
+        &out.pixels()[..3],
+        &[0, 255, 0],
+        "2s into a 4s clip should read half"
+    );
+
+    let body = "fn effect(uv: vec2<f32>) -> vec4<f32> { if (abs(clip_progress() - 1.0) < 0.001) { return vec4<f32>(0.0, 1.0, 0.0, 1.0); } return vec4<f32>(1.0, 0.0, 0.0, 1.0); }";
+    let mut whole = layer(solid(4, 4, [0, 0, 0, 255]));
+    whole.effects = vec![package("test.noclip", body, "", &[], 1.0)];
+    let out = gpu.render(&plan(4, 4, vec![whole]));
+    assert_eq!(
+        &out.pixels()[..3],
+        &[0, 255, 0],
+        "a layer with no clip is finished, not at its start"
+    );
+}
+
 /// Every packaged transition's pipeline actually creates and runs on the
 /// GPU, across its whole progress range - naga's validation at load
 /// catches a broken shader's syntax and types, but only a real pipeline
@@ -1514,7 +1545,7 @@ fn treated(
     gpu.used.values_mut().for_each(|used| *used = 0);
     gpu.composites += 1;
     let source = written(gpu, size, picture);
-    let drawn = gpu.run_passes(size.0, size.1, source, passes, 0.0, 0.0);
+    let drawn = gpu.run_passes(size.0, size.1, source, passes, 0.0, 0.0, 0.0);
     let out = read_floats(gpu, size, drawn);
     gpu.retire();
     out

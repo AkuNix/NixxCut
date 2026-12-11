@@ -219,11 +219,12 @@ impl Lut {
     }
 }
 
-/// A title's words, baked into one grayscale map the size of its canvas:
-/// each pixel holds the normalized order (0 first, 1 last) of the word
-/// painted there, 0 wherever no word was - background is moot since it is
-/// transparent regardless, so it is left "already revealed" rather than
-/// given a value that would mean something if it were ever visible.
+/// A title's words, baked into one map the size of its canvas: each pixel
+/// holds the normalized order (0 first, 1 last) of the word painted there
+/// in its red channel, and that word's centre and a seed in the rest, 0
+/// wherever no word was - background is moot since it is transparent
+/// regardless, so it is left "already revealed" rather than given a value
+/// that would mean something if it were ever visible.
 ///
 /// This is how a per-word reveal effect works without the renderer or the
 /// shader knowing what a "word" is: the layout that already happens to
@@ -238,8 +239,15 @@ pub struct RevealMap {
     pub width: u32,
     /// The canvas height this map was baked at.
     pub height: u32,
-    /// `width * height` bytes, one per pixel, red channel only.
-    pub gray: Arc<[u8]>,
+    /// `width * height * 4` bytes, one RGBA pixel each:
+    ///
+    /// - R: the word's order in the reveal, 0 for the first and 255 for the
+    ///   last; 0 outside every word.
+    /// - G, B: the word's centre, as fractions of the canvas, so a shader
+    ///   can move or fade a word about itself rather than the frame.
+    /// - A: a seed that varies per word, so a wave can phase words apart
+    ///   without the shader knowing how many there are.
+    pub rgba: Arc<[u8]>,
 }
 
 impl RevealMap {
@@ -249,25 +257,38 @@ impl RevealMap {
     /// stays revealed from the start; one inside more than one keeps the
     /// later word's order, though words in practice never overlap.
     pub fn from_rects(width: u32, height: u32, rects: &[(i32, i32, u32, u32)]) -> RevealMap {
-        let mut gray = vec![0u8; width as usize * height as usize];
+        let mut rgba = vec![0u8; width as usize * height as usize * 4];
         let last = rects.len().saturating_sub(1).max(1) as f32;
         for (index, &(x, y, w, h)) in rects.iter().enumerate() {
-            let value = ((index as f32 / last) * 255.0).round() as u8;
+            let order = ((index as f32 / last) * 255.0).round() as u8;
+            let cx = (x as f32 + w as f32 / 2.0) / width.max(1) as f32;
+            let cy = (y as f32 + h as f32 / 2.0) / height.max(1) as f32;
+            let center_x = (cx.clamp(0.0, 1.0) * 255.0).round() as u8;
+            let center_y = (cy.clamp(0.0, 1.0) * 255.0).round() as u8;
+            let seed = (fnv64(&x.to_le_bytes())
+                ^ fnv64(&y.to_le_bytes())
+                ^ fnv64(&w.to_le_bytes())
+                ^ fnv64(&h.to_le_bytes())
+                ^ index as u64) as u8;
             let x0 = x.clamp(0, width as i32) as u32;
             let y0 = y.clamp(0, height as i32) as u32;
             let x1 = (x + w as i32).clamp(0, width as i32) as u32;
             let y1 = (y + h as i32).clamp(0, height as i32) as u32;
+            let pixel = [order, center_x, center_y, seed];
+            let span = (x1 - x0) as usize;
             for row in y0..y1 {
-                let start = row as usize * width as usize + x0 as usize;
-                gray[start..start + (x1 - x0) as usize].fill(value);
+                let start = (row as usize * width as usize + x0 as usize) * 4;
+                for slot in rgba[start..start + span * 4].chunks_exact_mut(4) {
+                    slot.copy_from_slice(&pixel);
+                }
             }
         }
-        let id = fnv64(&gray) ^ u64::from(width) ^ (u64::from(height) << 32);
+        let id = fnv64(&rgba) ^ u64::from(width) ^ (u64::from(height) << 32);
         RevealMap {
             id,
             width,
             height,
-            gray: gray.into(),
+            rgba: rgba.into(),
         }
     }
 
@@ -336,17 +357,32 @@ mod tests {
     #[test]
     fn the_identity_reveal_map_reveals_everywhere() {
         let map = RevealMap::identity();
-        assert!(map.gray.iter().all(|&g| g == 0));
+        assert!(map.rgba.iter().all(|&g| g == 0));
     }
 
     #[test]
     fn word_rects_are_ordered_zero_to_full_and_outside_stays_revealed() {
         let map = RevealMap::from_rects(10, 10, &[(0, 0, 2, 2), (5, 0, 2, 2), (0, 5, 2, 2)]);
-        assert_eq!(map.gray[0], 0);
-        assert_eq!(map.gray[5], 128);
-        assert_eq!(map.gray[5 * 10], 255);
+        assert_eq!(map.rgba[0], 0);
+        assert_eq!(map.rgba[5 * 4], 128);
+        assert_eq!(map.rgba[5 * 10 * 4], 255);
         // A pixel no rect covers is left at the "already revealed" value.
-        assert_eq!(map.gray[9 * 10 + 9], 0);
+        assert_eq!(map.rgba[(9 * 10 + 9) * 4], 0);
+    }
+
+    /// Each word's pixel carries its own centre and a seed that differs
+    /// from its neighbours, so a package can move words about themselves
+    /// and phase them apart.
+    #[test]
+    fn a_word_carries_its_centre_and_a_seed() {
+        let map = RevealMap::from_rects(8, 8, &[(0, 0, 2, 2), (4, 4, 4, 4)]);
+        let first = &map.rgba[0..4];
+        let second = &map.rgba[(4 * 8 + 4) * 4..(4 * 8 + 4) * 4 + 4];
+        // 8x8: the first centre is (1, 1) -> 0.125, the second (6, 6) ->
+        // 0.75.
+        assert_eq!((first[1], first[2]), (32, 32));
+        assert_eq!((second[1], second[2]), (191, 191));
+        assert_ne!(first[3], second[3], "seeds differ per word");
     }
 
     /// A stage's picture is the layer's size shrunk and rounded up, never
@@ -367,6 +403,6 @@ mod tests {
     #[test]
     fn a_single_word_reveals_at_the_very_start() {
         let map = RevealMap::from_rects(4, 4, &[(0, 0, 2, 2)]);
-        assert_eq!(map.gray[0], 0);
+        assert_eq!(map.rgba[0], 0);
     }
 }

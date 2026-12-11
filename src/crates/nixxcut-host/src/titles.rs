@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+﻿// SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer and Concat contributors
 
 //! Titles and shapes, rendered and remembered.
@@ -299,6 +299,12 @@ impl Titles {
                         Painting::Title(text) => (clip.opacity * text.opacity).clamp(0.0, 1.0),
                         Painting::Shape(_) => clip.opacity.clamp(0.0, 1.0),
                     },
+                    // The clip's In/Out fade is a picture ramp here: a title
+                    // has no sound, so its fade belongs to the picture. The
+                    // engine applies it per frame, which is why preview and
+                    // export both show it.
+                    video_fade_in: clip.fade_in,
+                    video_fade_out: clip.fade_out,
                     media_width: Some(width),
                     media_height: Some(height),
                     has_audio: Some(false),
@@ -668,6 +674,48 @@ mod tests {
         );
     }
 
+    /// A title's In and Out ride the picture: they become the engine's
+    /// video ramps, which both the monitor and the exporter run, and never
+    /// the sound's - a title has none.
+    #[test]
+    fn a_title_fades_on_its_picture() {
+        let dirs = scratch("fade");
+        let mut editor = Editor::new();
+        let id = editor
+            .apply(Command::AddTextClip {
+                above: false,
+                track_id: None,
+                start: 0.0,
+                style: None,
+                duration: Some(3.0),
+                offset_y: None,
+            })
+            .expect("a title is added")
+            .created_id
+            .expect("with an id");
+        editor
+            .apply(Command::UpdateClip {
+                clip_id: id,
+                patch: nixxcut_project::commands::ClipPatch {
+                    fade_in: Some(0.5),
+                    fade_out: Some(0.75),
+                    ..Default::default()
+                },
+            })
+            .expect("the fades are set");
+
+        let out = Titles::new(&dirs).clips(editor.project(), 640, 360);
+        assert_eq!(
+            (out[0].clip.video_fade_in, out[0].clip.video_fade_out),
+            (0.5, 0.75)
+        );
+        assert_eq!(
+            (out[0].clip.fade_in, out[0].clip.fade_out),
+            (0.0, 0.0),
+            "no sound to fade"
+        );
+    }
+
     /// A text clip comes back as an image clip on its own track, pointing
     /// at a PNG on disk that is the frame's size, and a second ask for the
     /// same title paints nothing new.
@@ -706,8 +754,8 @@ mod tests {
         // "Your text": two words, so their reveal order spans 0 to 255.
         let reveal = title.clip.reveal_map.as_ref().expect("a title reveals");
         assert_eq!((reveal.width, reveal.height), (640, 360));
-        assert!(reveal.gray.contains(&0));
-        assert!(reveal.gray.contains(&255), "a second word reaches the top");
+        assert!(reveal.rgba.contains(&0));
+        assert!(reveal.rgba.contains(&255), "a second word reaches the top");
         let painted = Path::new(&title.clip.path);
         assert!(painted.is_file(), "the PNG is on disk");
         let stamp = std::fs::metadata(painted).and_then(|m| m.modified()).ok();
@@ -749,8 +797,8 @@ mod tests {
         // The sidecar carries the words too, so a cold read reveals the
         // same order as the one that painted them.
         assert_eq!(
-            cold[0].clip.reveal_map.as_ref().map(|r| &*r.gray),
-            left[0].clip.reveal_map.as_ref().map(|r| &*r.gray)
+            cold[0].clip.reveal_map.as_ref().map(|r| &*r.rgba),
+            left[0].clip.reveal_map.as_ref().map(|r| &*r.rgba)
         );
         let _ = std::fs::remove_dir_all(dirs.data.parent().unwrap());
     }

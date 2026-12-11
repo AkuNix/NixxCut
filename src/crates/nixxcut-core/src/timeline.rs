@@ -277,12 +277,19 @@ impl Clip {
         let mut factor = 1.0f32;
         let local = time - self.start;
 
+        // Smoothstep, not a straight line: the ramp leaves and meets the
+        // hold with no corner, which is what a fade is read as.
+        let ease = |t: f64| {
+            let t = t.clamp(0.0, 1.0);
+            (t * t * (3.0 - 2.0 * t)) as f32
+        };
+
         if !self.video_fade_in.is_zero() && local < self.video_fade_in {
-            factor *= (local / self.video_fade_in).as_f64().clamp(0.0, 1.0) as f32;
+            factor *= ease((local / self.video_fade_in).as_f64());
         }
         let remaining = self.duration - local;
         if !self.video_fade_out.is_zero() && remaining < self.video_fade_out {
-            factor *= (remaining / self.video_fade_out).as_f64().clamp(0.0, 1.0) as f32;
+            factor *= ease((remaining / self.video_fade_out).as_f64());
         }
         factor
     }
@@ -644,6 +651,11 @@ mod tests {
         let clip = timeline.clip(id).expect("clip exists");
 
         assert_eq!(clip.video_fade_factor(seconds(2)), 0.0, "starts at zero");
+        assert_eq!(
+            clip.video_fade_factor(Rational::new(9, 4)),
+            0.15625,
+            "smoothstep, not a straight line: a quarter up is not a quarter bright"
+        );
         assert_eq!(
             clip.video_fade_factor(Rational::new(5, 2)),
             0.5,

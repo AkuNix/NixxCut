@@ -1286,6 +1286,16 @@ fn start(project: Option<std::path::PathBuf>, smoke: bool) -> Result<(), slint::
             state.chain_set_param(audio, index, key.as_str(), value);
         }
     ));
+    editor.on_chain_toggle_key(on_window!(
+        |state, index: i32, key: SharedString| {
+            state.toggle_chain_key(index, key.as_str());
+        }
+    ));
+    editor.on_chain_step_key(on_window!(
+        |state, index: i32, key: SharedString, delta: i32| {
+            state.step_chain_key(index, key.as_str(), delta);
+        }
+    ));
 
     editor.on_chain_set_colour(on_lanes!(
         |state, index: i32, key: SharedString, value: slint::Color| {

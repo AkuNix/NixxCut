@@ -1511,7 +1511,8 @@ impl WgpuCompositor {
             // whatever stack sits beneath it - so `clip_time` falls back
             // to the timeline's own clock, exactly what a package read
             // before this existed.
-            let treated = self.run_passes(width, height, below, &treatment.effects, seconds, 0.0);
+            let treated =
+                self.run_passes(width, height, below, &treatment.effects, seconds, 0.0, 0.0);
             ground = Some(if strength >= 1.0 {
                 treated
             } else {
@@ -1556,6 +1557,7 @@ impl WgpuCompositor {
         let geometry = layer.geometry(source, plan.width, plan.height);
         let seconds = plan.seconds();
         let clip_start = layer.clip_start.as_f64() as f32;
+        let clip_duration = layer.clip_duration.as_f64() as f32;
         let (size, texture, uvs, flips) = if layer.needs_preparing(&geometry) {
             let uploaded = self.upload(source);
             let made = self.make_picture(
@@ -1572,6 +1574,7 @@ impl WgpuCompositor {
                 &layer.effects,
                 seconds,
                 clip_start,
+                clip_duration,
             );
             (
                 geometry.fitted,
@@ -1589,6 +1592,7 @@ impl WgpuCompositor {
                     &layer.effects,
                     seconds,
                     clip_start,
+                    clip_duration,
                 );
             }
             (
@@ -1871,7 +1875,7 @@ impl WgpuCompositor {
         self.used.values_mut().for_each(|used| *used = 0);
         self.composites += 1;
         let source = self.filled(side, colour);
-        let drawn = self.run_passes(side, side, source, passes, seconds, seconds);
+        let drawn = self.run_passes(side, side, source, passes, seconds, seconds, 0.0);
         self.middle_of(side, drawn)
     }
 
@@ -2678,9 +2682,9 @@ impl WgpuCompositor {
         }
         let frame = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("nixxcut pass frame"),
-            // size(vec2), time, intensity, clip_time, padded to Frame's own
-            // 16-byte alignment (OpenGL ES's, see nixxcut-effects' Frame):
-            // 20 bytes rounds to 32.
+            // size(vec2), time, intensity, clip_time, clip_duration,
+            // padded to Frame's own 16-byte alignment (OpenGL ES's, see
+            // nixxcut-effects' Frame): 28 bytes rounds to 32.
             size: 32,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -3090,7 +3094,7 @@ impl WgpuCompositor {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Unorm,
+            format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
@@ -3101,10 +3105,10 @@ impl WgpuCompositor {
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            &reveal.gray,
+            &reveal.rgba,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(reveal.width),
+                bytes_per_row: Some(reveal.width * 4),
                 rows_per_image: Some(reveal.height),
             },
             wgpu::Extent3d {
@@ -3155,6 +3159,7 @@ impl WgpuCompositor {
         passes: &[ShaderPass],
         time: f32,
         clip_start: f32,
+        clip_duration: f32,
     ) -> usize {
         let mut current = source;
         let mut turns: [Option<usize>; 2] = [None, None];
@@ -3183,7 +3188,7 @@ impl WgpuCompositor {
                     (width, height),
                     (current, target),
                     pass,
-                    [time, time - clip_start],
+                    [time, time - clip_start, clip_duration],
                     (lut_id, reveal_id),
                     &mut spare,
                 );
@@ -3200,7 +3205,7 @@ impl WgpuCompositor {
                 time,
                 pass.intensity,
                 time - clip_start,
-                0.0,
+                clip_duration,
             ];
             let frame_bytes: Vec<u8> = frame_block.iter().flat_map(|v| v.to_le_bytes()).collect();
             self.queue.write_buffer(&shader.frame, 0, &frame_bytes);
@@ -3254,15 +3259,16 @@ impl WgpuCompositor {
     /// of its size is free, else claimed - then the last pass into `into`,
     /// all in one submission. Every pass binds the layer and the pictures
     /// drawn before it, a blank for the rest, its own among them. `time` is
-    /// the timeline's seconds and `clip_time` the clip's; `lut_id` and
-    /// `reveal_id` name the tables every pass binds. The pictures go back
-    /// to `spare` for the next package.
+    /// the timeline's seconds, `clip_time` the clip's, and `clip_duration`
+    /// how long that clip runs; `lut_id` and `reveal_id` name the tables
+    /// every pass binds. The pictures go back to `spare` for the next
+    /// package.
     fn run_stages(
         &mut self,
         (width, height): (u32, u32),
         (layer, into): (usize, usize),
         pass: &ShaderPass,
-        [time, clip_time]: [f32; 2],
+        [time, clip_time, clip_duration]: [f32; 3],
         (lut_id, reveal_id): (u64, u64),
         spare: &mut HashMap<(u32, u32), Vec<usize>>,
     ) {
@@ -3288,7 +3294,7 @@ impl WgpuCompositor {
             time,
             pass.intensity,
             clip_time,
-            0.0,
+            clip_duration,
         ];
         let frame_bytes: Vec<u8> = frame_block.iter().flat_map(|v| v.to_le_bytes()).collect();
         self.queue.write_buffer(&shader.frame, 0, &frame_bytes);

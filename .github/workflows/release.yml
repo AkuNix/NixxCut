@@ -31,6 +31,10 @@ on:
       tag:
         description: An existing tag to build and publish, e.g. v0.3.0
         required: true
+      windows_only:
+        description: Ship only the Windows installers; other desktops and phones are skipped
+        type: boolean
+        default: true
 
 concurrency:
   group: release-${{ github.ref }}
@@ -95,17 +99,26 @@ jobs:
   # Both builds are told the tag too. Left to themselves they build the
   # ref the run started on, and a run started by hand starts on main:
   # 0.2.6 shipped that way, 35 commits past the tag it was named for.
+  #
+  # A tag push has no inputs, so `inputs.windows_only` is null there and
+  # `!= false` makes the Windows-only default hold. Only an explicit
+  # dispatch with the switch off builds the other desktops.
   build:
     needs: [check, engine]
     uses: ./.github/workflows/build-app.yml
     with:
       ref: ${{ needs.check.outputs.tag }}
+      windows_only: ${{ inputs.windows_only != false }}
     secrets: inherit
 
   # `sign` is the one thing that puts the repository's Android key into a
   # run; a pull request's build of mobile.yml never gets it.
+  #
+  # Skipped on a Windows-only release, and the skip is not a failure:
+  # `publish` needs this job, and a skipped dependency lets it run.
   phones:
     needs: [check, engine]
+    if: ${{ inputs.windows_only == false }}
     uses: ./.github/workflows/mobile.yml
     with:
       ref: ${{ needs.check.outputs.tag }}

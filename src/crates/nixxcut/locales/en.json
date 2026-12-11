@@ -789,6 +789,7 @@
   "textPanel.layout": "Layout",
   "textPanel.lineHeight": "Line height",
   "textPanel.lockThePaddingsTogether": "Lock the paddings together",
+  "textPanel.motion": "Motion",
   "textPanel.newTitlesUseThisStyle": "New titles and captions will use this style",
   "textPanel.noFontsMatch": "No fonts match",
   "textPanel.padding": "Padding",

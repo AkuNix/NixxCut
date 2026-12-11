@@ -180,9 +180,13 @@ pub struct ExportClip {
     #[serde(default)]
     pub transition: Option<TransitionSpec>,
     /// Video opacity ramp up from the clip's start, in seconds. Set by
-    /// transition resolution below, never by the UI directly.
+    /// transition resolution below, and by titles for their own fade.
     #[serde(default)]
     pub video_fade_in: f64,
+    /// Video opacity ramp down to the clip's end, in seconds. Set by titles
+    /// for their own fade.
+    #[serde(default)]
+    pub video_fade_out: f64,
     /// One frame - the one at `source_start` - held for the clip's length.
     /// Set by transition resolution where the outgoing clip of a cut has no
     /// footage after its out-point, never by the UI; see [`overlap`].
@@ -329,6 +333,7 @@ impl ExportClip {
             opacity: 1.0,
             transition: None,
             video_fade_in: 0.0,
+            video_fade_out: 0.0,
             hold: false,
             media_width: None,
             media_height: None,
@@ -972,6 +977,7 @@ fn last_frame_held(clip: &ExportClip, start: f64, length: f64, frame: f64) -> Ex
     hold.fade_out = 0.0;
     hold.transition = None;
     hold.video_fade_in = 0.0;
+    hold.video_fade_out = 0.0;
     hold.transition_shapes.clear();
     // Keys are absolute and a keyed property's constant is the neutral
     // value, so the tail of each ride becomes the hold's constant.

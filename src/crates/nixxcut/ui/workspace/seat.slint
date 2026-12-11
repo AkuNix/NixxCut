@@ -264,6 +264,12 @@ export component Seat inherits Rectangle {
             chain-set-param(audio, index, key, value) => {
                 Editor.chain-set-param(audio, index, key, value);
             }
+            chain-toggle-key(index, key) => {
+                Editor.chain-toggle-key(index, key);
+            }
+            chain-step-key(index, key, delta) => {
+                Editor.chain-step-key(index, key, delta);
+            }
             brush-tool: Editor.brush-tool;
             brush-size: Editor.brush-size;
             painting: Editor.painting;

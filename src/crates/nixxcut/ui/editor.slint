@@ -219,6 +219,10 @@ export global Editor {
     callback chain-move-by(audio: bool, index: int, delta: int);
     callback chain-remove(audio: bool, index: int);
     callback chain-set-param(audio: bool, index: int, key: string, value: float);
+    /// A chain knob's diamond pressed, or its chevrons stepped: the link at
+    /// `index`, keyed by name.
+    callback chain-toggle-key(index: int, key: string);
+    callback chain-step-key(index: int, key: string, delta: int);
 
     in-out property <[EffectData]> video-effects;
     in-out property <[EffectData]> audio-effects;

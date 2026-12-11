@@ -286,15 +286,23 @@ export component KeyCluster inherits HorizontalLayout {
     /// it up. Empty for a field.
     in property <string> name;
     in property <ClipKeyData> state: Keyframes.row(root.field);
+    /// The row keys through callbacks of its own rather than the global:
+    /// a chain knob, which lives in a link the global does not know.
+    in property <bool> external: false;
+
+    callback toggle-key();
+    callback step-key(delta: int);
 
     property <bool> live: Keyframes.available;
 
     function toggle() {
-        if (root.name == "") { Keyframes.toggle(root.field); }
+        if (root.external) { root.toggle-key(); }
+        else if (root.name == "") { Keyframes.toggle(root.field); }
         else { Keyframes.toggle-param(root.name); }
     }
     function step(delta: int) {
-        if (root.name == "") { Keyframes.step(root.field, delta); }
+        if (root.external) { root.step-key(delta); }
+        else if (root.name == "") { Keyframes.step(root.field, delta); }
         else { Keyframes.step-param(root.name, delta); }
     }
 
@@ -360,6 +368,12 @@ export component Param inherits VerticalLayout {
     /// See KeyCluster: a row keyed by name is handed its key state.
     in property <string> key-name;
     in property <ClipKeyData> key-state: Keyframes.row(root.field);
+    /// See KeyCluster: a chain knob keys through these rather than the
+    /// global, since its link is not the one the global is about.
+    in property <bool> key-external: false;
+
+    callback toggle-key();
+    callback step-key(delta: int);
 
     callback changed(value: float);
 
@@ -430,6 +444,9 @@ export component Param inherits VerticalLayout {
                 field: root.field;
                 name: root.key-name;
                 state: root.key-state;
+                external: root.key-external;
+                toggle-key => { root.toggle-key(); }
+                step-key(delta) => { root.step-key(delta); }
             }
         }
     }

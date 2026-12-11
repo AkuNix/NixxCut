@@ -239,7 +239,17 @@ jobs:
           fi
           sdk=${ANDROID_HOME:-$ANDROID_SDK_ROOT}
           tools=$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          apk=src/target/release/apk/NixXCut.apk
+          # cargo-apk names the APK after the Android label, whose casing
+          # differs from the package name on some crates: the file is not
+          # always the spelling this script used to assume. Take whatever
+          # signed APK the build wrote, and never the unaligned one.
+          apk=$(find src/target/release/apk -maxdepth 1 -name '*.apk' \
+            ! -name '*-unaligned.apk' | head -1)
+          if [ -z "$apk" ]; then
+            echo "::error::cargo apk wrote no signed APK"
+            exit 1
+          fi
+          echo "signing $apk"
           "$tools/apksigner" sign --ks "$keystore" --ks-pass env:KEYSTORE_PASSWORD \
             --ks-key-alias "$alias" --key-pass env:KEY_PASSWORD "$apk" < /dev/null
           rm -f "$keystore"
@@ -264,7 +274,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir stage
-          cp src/target/release/apk/NixXCut.apk "stage/NixXCut-$VERSION-android-${{ matrix.abi }}.apk"
+          # The same glob the signing step used: the APK's name is the
+          # build's to choose, and its casing is not stable across versions.
+          apk=$(find src/target/release/apk -maxdepth 1 -name '*.apk' \
+            ! -name '*-unaligned.apk' | head -1)
+          if [ -z "$apk" ]; then
+            echo "::error::no signed APK to stage"
+            exit 1
+          fi
+          cp "$apk" "stage/NixXCut-$VERSION-android-${{ matrix.abi }}.apk"
           ls -l stage
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

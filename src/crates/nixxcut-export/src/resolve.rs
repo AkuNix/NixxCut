@@ -337,6 +337,7 @@ pub(crate) fn build_timeline(
         // Quantised like every other time: the ramp must land on the same
         // frame grid the overlap does, or the dissolve ends a frame early.
         engine_clip.video_fade_in = quantise(clip.video_fade_in, rate);
+        engine_clip.video_fade_out = quantise(clip.video_fade_out, rate);
 
         if let Some(id) = timeline.add_clip(tracks[clip.track], engine_clip) {
             tracks_of.insert(id, clip.track);

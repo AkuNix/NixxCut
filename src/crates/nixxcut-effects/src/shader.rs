@@ -72,6 +72,10 @@ struct Frame {
     /// stack, a synthesized ground - carry zero here always, which reads
     /// as "just started" forever; a look that only loops is unaffected.
     clip_time: f32,
+    /// How long the clip runs, in seconds; zero for a layer with no clip
+    /// of its own. Divide `clip_time` by this to play a motion out over
+    /// the clip however long it is - see `clip_progress`.
+    clip_duration: f32,
 }
 
 @group(0) @binding(0) var source: texture_2d<f32>;
@@ -90,6 +94,29 @@ struct Frame {
 /// package built on it is a no-op off a title with no special casing.
 fn reveal_order(uv: vec2<f32>) -> f32 {
     return textureSampleLevel(reveal_texture, reveal_sampler, uv, 0.0).r;
+}
+
+/// The centre of the word painted at `uv`, as fractions of the canvas.
+/// (0, 0) wherever no word was, and on a pass over anything but a title.
+fn reveal_center(uv: vec2<f32>) -> vec2<f32> {
+    return textureSampleLevel(reveal_texture, reveal_sampler, uv, 0.0).gb;
+}
+
+/// A seed that differs from word to word, 0..1, so a wave or a jitter can
+/// phase words apart without the shader knowing how many there are. 0
+/// wherever no word was.
+fn reveal_seed(uv: vec2<f32>) -> f32 {
+    return textureSampleLevel(reveal_texture, reveal_sampler, uv, 0.0).a;
+}
+
+/// How far through its own clip the frame is, 0..=1. 1 for a layer with no
+/// single clip of its own, so a motion built on it is finished rather than
+/// hiding a picture that has no beginning to play from.
+fn clip_progress() -> f32 {
+    if frame.clip_duration <= 0.0 {
+        return 1.0;
+    }
+    return clamp(frame.clip_time / frame.clip_duration, 0.0, 1.0);
 }
 "#;
 

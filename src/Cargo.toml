@@ -135,9 +135,22 @@ strip = "symbols"
 opt-level = 2
 
 # No incremental caches for the everyday check-and-test builds; see
-# .cargo/config.toml for why it is said here and not there.
+# .cargo/config.toml for why it is said here and not there. No debuginfo
+# either: the dev binary is for running the window, and full DWARF for the
+# Slint-generated crate was the memory that pushed an 8 GB machine into
+# swap and killed rustc mid-build.
 [profile.dev]
 incremental = false
+debug = 0
+
+# The window crate is where every edit lands, and most of it is the Slint
+# compiler's output. At level 2 - which `package."*"` above gives it - LLVM
+# needs more memory than an 8 GB machine has to codegen that module and
+# dies. Unoptimised codegen is what the quick profile does for the same
+# reason; see [profile.quick.package.nixxcut].
+[profile.dev.package.nixxcut]
+opt-level = 0
+codegen-units = 16
 
 [profile.test]
 incremental = false

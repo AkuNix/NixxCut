@@ -1255,6 +1255,12 @@ export component PhoneEditor inherits Rectangle {
                 set-param(index, key, value) => {
                     Editor.chain-set-param(false, index, key, value);
                 }
+                toggle-key(index, key) => {
+                    Editor.chain-toggle-key(index, key);
+                }
+                step-key(index, key, delta) => {
+                    Editor.chain-step-key(index, key, delta);
+                }
                 set-colour(index, key, value) => {
                     Editor.chain-set-colour(index, key, value);
                 }
@@ -1449,6 +1455,12 @@ export component PhoneEditor inherits Rectangle {
                 remove(index) => { Editor.chain-remove(true, index); }
                 set-param(index, key, value) => {
                     Editor.chain-set-param(true, index, key, value);
+                }
+                toggle-key(index, key) => {
+                    Editor.chain-toggle-key(index, key);
+                }
+                step-key(index, key, delta) => {
+                    Editor.chain-step-key(index, key, delta);
                 }
                 commit => { Editor.clip-commit(); }
             }

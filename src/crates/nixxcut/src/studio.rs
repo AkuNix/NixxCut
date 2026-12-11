@@ -460,7 +460,7 @@ pub enum Gesture {
     StageScale {
         clip: String,
         scale: f64,
-        /// The centre, in frame pixels — the unit the ratio is taken in, so
+        /// The centre, in frame pixels â€” the unit the ratio is taken in, so
         /// a tall frame and a wide one scale at the same rate.
         centre: (f64, f64),
         from: f64,
@@ -798,7 +798,7 @@ pub struct Studio {
     /// is: 0 filters, 1 effects, 2 audio.
     pub library: [LibraryView; 4],
 
-    // ── the edit ──
+    // â”€â”€ the edit â”€â”€
     pub session: Option<Session>,
     /// A clone of the project a gesture is mutating. `project()` reads it
     /// while it exists; a command replaces it.
@@ -810,7 +810,7 @@ pub struct Studio {
     dirty: bool,
     autosave: slint::Timer,
 
-    // ── the bin ──
+    // â”€â”€ the bin â”€â”€
     pub media: crate::panes::media_bin::MediaBin,
     /// Decoded art by media id, and the ids a worker is decoding for.
     pub peaks: HashMap<String, Arc<Pyramid>>,
@@ -838,7 +838,7 @@ pub struct Studio {
     /// changes none of them, and a publish happens on every frame of one.
     waves: RefCell<HashMap<String, SharedString>>,
 
-    // ── the view ──
+    // â”€â”€ the view â”€â”€
     /// The timeline's view: scroll, zoom, tool, and what the lanes know
     /// about a track that the document does not.
     pub lanes: crate::panes::timeline::TimelinePane,
@@ -861,7 +861,7 @@ pub struct Studio {
     /// The monitor: its frame, and the requests for the next.
     pub monitor: crate::panes::monitor::MonitorPane,
 
-    // ── the sheets and menus ──
+    // â”€â”€ the sheets and menus â”€â”€
     pub export: crate::panes::export::ExportPane,
     pub settings: crate::panes::settings::SettingsPane,
     pub relink: crate::panes::relink::RelinkPane,
@@ -884,7 +884,7 @@ pub struct Studio {
     activity_burst: Option<crate::panes::Burst>,
     pub toast: ToastState,
 
-    // ── the launch screen ──
+    // â”€â”€ the launch screen â”€â”€
     pub on_start: bool,
     pub start: crate::panes::start::StartPane,
     pub recents: Vec<projects::Recent>,
@@ -896,7 +896,7 @@ pub struct Studio {
     lengths: HashMap<String, Option<f64>>,
     pub project_name: String,
 
-    // ── the workspace ──
+    // â”€â”€ the workspace â”€â”€
     pub dock: Dock,
     /// The dock not showing: the compact one while the window is wide,
     /// the wide one while it is compact. Swapped with `dock` as the
@@ -1025,10 +1025,10 @@ pub struct Studio {
     /// published from, hashed.
     font_search_published: std::cell::Cell<Option<u64>>,
 
-    /// The languages Settings › General offers, in its order; see `i18n`.
+    /// The languages Settings â€º General offers, in its order; see `i18n`.
     pub languages: Vec<i18n::Language>,
 
-    // ── cutouts ──
+    // â”€â”€ cutouts â”€â”€
     /// The brush a custom cutout paints with: a row of `BRUSHES`.
     pub brush: usize,
     /// The brush's diameter, as a fraction of the picture's width.
@@ -1080,7 +1080,7 @@ pub struct Studio {
     tripped_strokes: HashSet<std::path::PathBuf>,
 }
 
-// ── conversions between the document and the window ─────────────────────
+// â”€â”€ conversions between the document and the window â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /// The key a media item's art is kept under: the media id for its pictures
 /// and its default stream's waveform, and the id with the stream for the
@@ -1105,7 +1105,7 @@ fn audio_track_label(track: &model::AudioTrack, position: usize) -> String {
         2 => t("studio.stereo"),
         channels => tf("studio.channels", &[&channels]),
     };
-    format!("{name} · {layout}")
+    format!("{name} Â· {layout}")
 }
 
 fn kind_of(clip: &Clip) -> ClipKind {
@@ -1262,7 +1262,7 @@ fn format_of(unit: &str) -> ParamFormat {
         "st" => ParamFormat::Pitch,
         "K" => ParamFormat::Kelvin,
         "EV" => ParamFormat::Stops,
-        "°" => ParamFormat::Degrees,
+        "Â°" => ParamFormat::Degrees,
         "x" => ParamFormat::Rate,
         _ => ParamFormat::Plain,
     }
@@ -1754,8 +1754,14 @@ fn chain_colours(chain: &[AppliedFilter]) -> Vec<ColourKnobData> {
 /// A chain as the inspector's stack draws it: one row per link, and one per
 /// knob its package declares, holding the document's value or the default.
 /// A link no package answers to keeps its row - so it can be removed - and
-/// gets no knobs.
-fn chain_rows(chain: &[AppliedFilter]) -> (Vec<AppliedEntryData>, Vec<AppliedParamData>) {
+/// gets no knobs. `at` is the playhead's place in the clip, `0..=1`, or None
+/// when it is outside: a keyed knob then shows its ride's value there and
+/// its cluster says whether a key sits under the playhead.
+fn chain_rows(
+    chain: &[AppliedFilter],
+    keyable: bool,
+    at: Option<f64>,
+) -> (Vec<AppliedEntryData>, Vec<AppliedParamData>) {
     let catalogue = Catalogue::builtin();
     let mut rows = Vec::new();
     let mut knobs = Vec::new();
@@ -1781,9 +1787,16 @@ fn chain_rows(chain: &[AppliedFilter]) -> (Vec<AppliedEntryData>, Vec<AppliedPar
         // Every filter has an intensity whether or not it says so: the one
         // slider a look is expected to have. First, above the look's own.
         if package.kind() == PackageKind::Filter {
+            let key = nixxcut_effects::catalogue::INTENSITY;
+            let keyed = keyable && entry.is_keyed(key);
+            let (here, prev, next) = chain_key_state(entry, key, keyed, at);
+            let value = match at {
+                Some(at) => entry.value_at(key, at, 100.0),
+                None => entry.params.get(key).copied().unwrap_or(100.0),
+            };
             knobs.push(AppliedParamData {
                 entry: index as i32,
-                key: nixxcut_effects::catalogue::INTENSITY.into(),
+                key: key.into(),
                 label: t("studio.intensity").into(),
                 group: "".into(),
                 unit: "%".into(),
@@ -1791,17 +1804,13 @@ fn chain_rows(chain: &[AppliedFilter]) -> (Vec<AppliedEntryData>, Vec<AppliedPar
                 max: 100.0,
                 step: 1.0,
                 default_value: 100.0,
-                value: entry
-                    .params
-                    .get(nixxcut_effects::catalogue::INTENSITY)
-                    .copied()
-                    .unwrap_or(100.0) as f32,
+                value: value as f32,
                 fmt: ParamFormat::Percent,
-                keyable: false,
-                keyed: false,
-                here: false,
-                prev: false,
-                next: false,
+                keyable,
+                keyed,
+                here,
+                prev,
+                next,
             });
         }
         // A colour is a swatch of its own (see `chain_colours`), and a wheel
@@ -1817,6 +1826,16 @@ fn chain_rows(chain: &[AppliedFilter]) -> (Vec<AppliedEntryData>, Vec<AppliedPar
             } else {
                 (param.max - param.min) / 200.0
             };
+            let keyed = keyable && entry.is_keyed(&param.key);
+            let (here, prev, next) = chain_key_state(entry, &param.key, keyed, at);
+            let value = match at {
+                Some(at) => entry.value_at(&param.key, at, param.default),
+                None => entry
+                    .params
+                    .get(&param.key)
+                    .copied()
+                    .unwrap_or(param.default),
+            };
             knobs.push(AppliedParamData {
                 entry: index as i32,
                 key: param.key.as_str().into(),
@@ -1827,21 +1846,52 @@ fn chain_rows(chain: &[AppliedFilter]) -> (Vec<AppliedEntryData>, Vec<AppliedPar
                 max: param.max as f32,
                 step: step as f32,
                 default_value: param.default as f32,
-                value: entry
-                    .params
-                    .get(&param.key)
-                    .copied()
-                    .unwrap_or(param.default) as f32,
+                value: value as f32,
                 fmt: format_of(&param.unit),
-                keyable: false,
-                keyed: false,
-                here: false,
-                prev: false,
-                next: false,
+                keyable,
+                keyed,
+                here,
+                prev,
+                next,
             });
         }
     }
     (rows, knobs)
+}
+
+/// A keyed chain knob's state at the playhead: whether a key sits there,
+/// and whether there are keys either side to step to. All false when the
+/// knob is not keyed or the playhead is outside its clip.
+fn chain_key_state(
+    entry: &AppliedFilter,
+    key: &str,
+    keyed: bool,
+    at: Option<f64>,
+) -> (bool, bool, bool) {
+    match at {
+        Some(at) if keyed => {
+            let (prev, next) = entry.keys_around(key, at);
+            (
+                entry.key_at(key, at).is_some(),
+                prev.is_some(),
+                next.is_some(),
+            )
+        }
+        _ => (false, false, false),
+    }
+}
+
+/// The value a chain knob falls back to with no key: the package's own
+/// default, or the intensity's hundred for a link that does not list it.
+fn chain_knob_default(id: &str, key: &str) -> f64 {
+    if key == nixxcut_effects::catalogue::INTENSITY {
+        return 100.0;
+    }
+    Catalogue::builtin()
+        .packages()
+        .find(|package| package.answers_to(id))
+        .and_then(|package| package.manifest.owner(key))
+        .map_or(0.0, |param| param.default)
 }
 
 /// A link's wheels and curves as the inspector draws them: the values the
@@ -2193,7 +2243,7 @@ fn paste_plan(
         .collect()
 }
 
-/// Each rewritten link as "Old → New", the new one by its package's name.
+/// Each rewritten link as "Old â†’ New", the new one by its package's name.
 fn upgraded_effects(pairs: &[(String, String)]) -> Vec<String> {
     let catalogue = Catalogue::builtin();
     pairs
@@ -2203,7 +2253,7 @@ fn upgraded_effects(pairs: &[(String, String)]) -> Vec<String> {
                 .get(new)
                 .map(|package| package.manifest.effect.name.clone())
                 .unwrap_or_else(|| label_of(new));
-            format!("{} → {new}", label_of(old))
+            format!("{} â†’ {new}", label_of(old))
         })
         .collect()
 }
@@ -2368,7 +2418,7 @@ impl Studio {
         studio
     }
 
-    // ── reading the edit ──
+    // â”€â”€ reading the edit â”€â”€
 
     /// The project as the window should draw it: the echo while a gesture
     /// runs, the session's otherwise, and nothing at all on the launch screen.
@@ -2635,7 +2685,7 @@ impl Studio {
         best
     }
 
-    // ── changing the edit ──
+    // â”€â”€ changing the edit â”€â”€
 
     /// Applies one command to the session and reports the id it minted.
     /// A refusal becomes a notice; the echo, if any, is dropped either way,
@@ -2862,7 +2912,7 @@ impl Studio {
             .set_clips(std::path::PathBuf::from(session.path()), specs);
     }
 
-    // ── the monitor ──
+    // â”€â”€ the monitor â”€â”€
 
     /// Asks the monitor for the frame at the playhead; see
     /// `MonitorPane`.
@@ -3004,7 +3054,7 @@ impl Studio {
         Some((clips, session.settings()))
     }
 
-    // ── playback ──
+    // â”€â”€ playback â”€â”€
 
     pub fn play_toggle(&mut self) {
         self.stop_glide();
@@ -3140,7 +3190,7 @@ impl Studio {
         self.request_preview();
     }
 
-    // ── the phone's throw ──
+    // â”€â”€ the phone's throw â”€â”€
 
     /// A finger landed on the phone's lanes, or two began a pinch: a glide
     /// still running stops where it is, the way a list does under a
@@ -3222,7 +3272,7 @@ impl Studio {
         self.glide_beat.stop();
     }
 
-    // ── the preview axis ──
+    // â”€â”€ the preview axis â”€â”€
 
     /// The instant the monitor shows: the pointer's while it crosses the
     /// lanes with the preview axis on, else the playhead's.
@@ -3275,7 +3325,7 @@ impl Studio {
         }
     }
 
-    // ── the bin ──
+    // â”€â”€ the bin â”€â”€
 
     /// Gives every media item the row Slint knows it by; see
     /// `MediaBin::assign_rows`.
@@ -3701,7 +3751,7 @@ impl Studio {
         (built, placed.0, placed.1)
     }
 
-    // ── placing things ──
+    // â”€â”€ placing things â”€â”€
 
     /// What a library payload names - "media:12", "text:default:Title" -
     /// before the timeline has decided where to put it.
@@ -4318,7 +4368,7 @@ impl Studio {
         self.apply(Command::UpdateClip { clip_id, patch });
     }
 
-    // ── the chains ──
+    // â”€â”€ the chains â”€â”€
     //
     // The picture's chain and the sound's, edited by index from the
     // inspector's stacks. Adding, removing, reordering and bypassing are
@@ -4647,7 +4697,56 @@ impl Studio {
         self.seek((clip.start + target * clip.duration) as f32);
     }
 
-    // ── gestures ──
+    /// The selected clip's chain link a named knob belongs to, with the clip
+    /// and the playhead's place in it. A negative entry - the Adjust tab's -
+    /// and one past the chain are both None.
+    fn chain_point(&self, entry: i32) -> Option<(Clip, f64, usize)> {
+        let (clip, at) = self.key_point()?;
+        let entry = usize::try_from(entry).ok()?;
+        (entry < clip.video_effects.len()).then(|| (clip.clone(), at, entry))
+    }
+
+    /// Puts a key on a chain knob at the playhead, or takes off the one
+    /// there. Like `toggle_adjust_key`, the new key holds what the knob is
+    /// worth at that instant, so pressing the diamond never moves the
+    /// picture.
+    pub fn toggle_chain_key(&mut self, entry: i32, key: &str) {
+        let Some((clip, at, entry)) = self.chain_point(entry) else {
+            return;
+        };
+        let link = &clip.video_effects[entry];
+        let command = match link.key_at(key, at) {
+            Some(_) => Command::ClearEffectKey {
+                clip_id: clip.id.clone(),
+                entry,
+                key: key.to_owned(),
+                at,
+            },
+            None => Command::SetEffectKey {
+                clip_id: clip.id.clone(),
+                entry,
+                key: key.to_owned(),
+                at,
+                value: link.value_at(key, at, chain_knob_default(&link.id, key)),
+                ease: ease_before(link.keys_on(key), at),
+            },
+        };
+        self.apply(command);
+    }
+
+    /// Moves the playhead to a chain knob's previous (-1) or next (+1) key.
+    pub fn step_chain_key(&mut self, entry: i32, key: &str, delta: i32) {
+        let Some((clip, at, entry)) = self.chain_point(entry) else {
+            return;
+        };
+        let (prev, next) = clip.video_effects[entry].keys_around(key, at);
+        let Some(target) = (if delta < 0 { prev } else { next }) else {
+            return;
+        };
+        self.seek((clip.start + target * clip.duration) as f32);
+    }
+
+    // â”€â”€ gestures â”€â”€
 
     /// A press resolves the selection before anything moves, so a drag that
     /// starts on an already-selected clip carries the whole set.
@@ -4996,7 +5095,7 @@ impl Studio {
         }
     }
 
-    // ── the inspector ──
+    // â”€â”€ the inspector â”€â”€
 
     /// One field of the selected clip, on the echo. `clip_commit` turns the
     /// accumulated edits into commands.
@@ -5320,7 +5419,7 @@ impl Studio {
         self.request_preview();
     }
 
-    // ── fonts ──
+    // â”€â”€ fonts â”€â”€
 
     /// The families a title can be set in, in the order the picker shows
     /// them: the bundled face; then the user's own - the project's fonts
@@ -5559,7 +5658,7 @@ impl Studio {
         self.last_commit = Some((key, now));
     }
 
-    // ── the stage ──
+    // â”€â”€ the stage â”€â”€
     //
     // The monitor as a place to edit, not only to look: the pictures under
     // the playhead can be grabbed, slid, scaled and turned where they are
@@ -5567,8 +5666,8 @@ impl Studio {
     // inspector, with one difference: the echo is composited too, so the
     // frame follows the pointer and not only the outline does.
 
-    /// Where `clip` lands in the output frame. The compositor's own rule —
-    /// contain-fitted, then the transform — restated in fractions.
+    /// Where `clip` lands in the output frame. The compositor's own rule â€”
+    /// contain-fitted, then the transform â€” restated in fractions.
     pub fn footprint(&self, clip: &Clip) -> Footprint {
         let (width, height) = self.output_size();
         let (width, height) = (f64::from(width.max(1)), f64::from(height.max(1)));
@@ -5689,7 +5788,7 @@ impl Studio {
     }
 
     /// The pictures under the playhead on lanes that are showing, bottom of
-    /// the stack first — the order the compositor lays them down, and the
+    /// the stack first â€” the order the compositor lays them down, and the
     /// order the overlay draws them in.
     fn stage_clips(&self) -> Vec<&Clip> {
         let timeline = self.timeline();
@@ -5860,8 +5959,8 @@ impl Studio {
     }
 
     /// Where a picture's bounds pull to on one axis. Every candidate is a
-    /// feature of the moving picture — an edge or the centre — against a
-    /// target — the frame's edges and centre, and every other picture's —
+    /// feature of the moving picture â€” an edge or the centre â€” against a
+    /// target â€” the frame's edges and centre, and every other picture's â€”
     /// and the nearest pair inside `pull` wins. Returns the shift that lands
     /// it and the target's position, for the guide.
     fn stage_snap(features: [f64; 3], targets: &[f64], pull: f64) -> Option<(f64, f64)> {
@@ -6390,7 +6489,7 @@ impl Studio {
         }
     }
 
-    // ── cutouts ──
+    // â”€â”€ cutouts â”€â”€
     //
     // A cutout is a mask per source instant, found by the host's model and
     // cached in the project folder. The window's part is to notice which
@@ -6482,7 +6581,7 @@ impl Studio {
         );
     }
 
-    // ── stabilization ──
+    // â”€â”€ stabilization â”€â”€
     //
     // A stabilized clip's camera movement is measured once per stretch of
     // its media, by the host, and cached in the project folder; the
@@ -6601,7 +6700,7 @@ impl Studio {
         (!correction.is_empty()).then_some((correction, motion.aspect))
     }
 
-    // ── enhance ──
+    // â”€â”€ enhance â”€â”€
     //
     // The restoration model reads a clip's file frame by frame and writes
     // an enhanced copy into the project's cache; the clip is then pointed
@@ -6614,7 +6713,7 @@ impl Studio {
 
     /// Writes one clip's sound as it plays - trimmed, at its speed, with its
     /// level, fades and effects baked in - to a WAV in the project's audio
-    /// folder, and puts the file in the bin under Generated › Processed. A
+    /// folder, and puts the file in the bin under Generated â€º Processed. A
     /// copy, not a replacement: the clip keeps its media and its settings,
     /// and the file is independent of both, so it can be cut, moved and
     /// exported like any import.
@@ -6628,7 +6727,7 @@ impl Studio {
     /// names, and brought into the bin as a file of its own, selected,
     /// with the bin showing all its media so the new file is in view.
     ///
-    /// A plain import, not a Generated › Processed one: the user picked
+    /// A plain import, not a Generated â€º Processed one: the user picked
     /// where the file goes and what it is called, which makes it theirs
     /// the way a file dragged in is. On a phone, which has no save dialog,
     /// it goes in the project's audio folder under the clip's name.
@@ -7405,7 +7504,7 @@ impl Studio {
     }
 
     /// The stroke in flight as the stage draws it: path commands over a
-    /// 1000 × 1000 viewbox, the line's width as a fraction of the stage,
+    /// 1000 Ã— 1000 viewbox, the line's width as a fraction of the stage,
     /// and whether it is taking away. Empty between strokes.
     fn stroke_overlay(&self) -> (String, f32, bool) {
         let Gesture::Paint {
@@ -7444,7 +7543,7 @@ impl Studio {
         (path, width, erase)
     }
 
-    // ── edits from menus and the tray ──
+    // â”€â”€ edits from menus and the tray â”€â”€
 
     /// Split at `at`: every selected clip the instant runs through, or every
     /// clip at all when nothing is selected.
@@ -7720,7 +7819,7 @@ impl Studio {
         self.remove_selected(magnetic);
     }
 
-    /// Ripple delete (⇧⌫): the selection goes and each lane closes behind
+    /// Ripple delete (â‡§âŒ«): the selection goes and each lane closes behind
     /// it, so a rough cut needs no dragging-left after every deletion.
     /// https://github.com/jub0t/Concat/issues/106
     pub fn ripple_delete_selected(&mut self) {
@@ -8108,7 +8207,7 @@ impl Studio {
         }
     }
 
-    // ── projects ──
+    // â”€â”€ projects â”€â”€
 
     /// Opens a project as the session and leaves the launch screen, or
     /// says why it could not.
@@ -8491,7 +8590,7 @@ impl Studio {
         }
     }
 
-    // ── speech ──
+    // â”€â”€ speech â”€â”€
 
     /// Packs the open project into the template library.
     /// Where the user's own looks live: one package folder each.
@@ -8740,7 +8839,7 @@ impl Studio {
         );
     }
 
-    // ── notices ──
+    // â”€â”€ notices â”€â”€
 
     /// Raises the bottom-right notice. Every caller is some other handler
     /// that has just done - or refused to do - the thing it is reporting, so
@@ -8752,7 +8851,7 @@ impl Studio {
         self.toast.failed = failed;
     }
 
-    // ── publishing ──
+    // â”€â”€ publishing â”€â”€
 
     pub fn publish(&self, app: &App, models: &Models) {
         // The tray's three menu labels and the tooltips' bare-letter
@@ -8763,7 +8862,7 @@ impl Studio {
         let hint = |id: &str| {
             let shown = keymap::label(&self.prefs, id);
             if shown.is_empty() {
-                "—".to_owned()
+                "â€”".to_owned()
             } else {
                 shown
             }
@@ -9125,8 +9224,9 @@ impl Studio {
         let (visual, visual_params, sound, sound_params) =
             match self.sole_selection().and_then(|id| self.clip(&id)) {
                 Some(clip) => {
-                    let (visual, visual_params) = chain_rows(&clip.video_effects);
-                    let (sound, sound_params) = chain_rows(&clip.filters);
+                    let at = self.key_point().map(|(_, at)| at);
+                    let (visual, visual_params) = chain_rows(&clip.video_effects, true, at);
+                    let (sound, sound_params) = chain_rows(&clip.filters, false, at);
                     (visual, visual_params, sound, sound_params)
                 }
                 None => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
@@ -9241,7 +9341,7 @@ impl Studio {
         sync(&models.visual_curves, curve_groups);
     }
 
-    // ── the effect libraries ──
+    // â”€â”€ the effect libraries â”€â”€
 
     /// The view state of one library, or None for a shelf index the panel
     /// should never have sent.
@@ -9301,7 +9401,7 @@ impl Studio {
         self.prefs.save(&self.host.dirs);
     }
 
-    // ── keyframes ──
+    // â”€â”€ keyframes â”€â”€
 
     /// The keyable property a field names, or None for a field that is a
     /// constant and stays one.
@@ -9478,7 +9578,7 @@ impl Studio {
                         1.0,
                         0.0,
                         ParamFormat::Degrees,
-                        "°",
+                        "Â°",
                         1.0,
                     ),
                     model::KeyProperty::Opacity => (
@@ -9548,7 +9648,7 @@ impl Studio {
                         1.0,
                         0.0,
                         ParamFormat::Degrees,
-                        "°",
+                        "Â°",
                         1.0,
                     ),
                     model::KeyProperty::MaskRoundness => (
@@ -10726,7 +10826,7 @@ impl Studio {
                         path: project.path.as_str().into(),
                         name: project.name.as_str().into(),
                         detail: format!(
-                            "{} × {} · {}",
+                            "{} Ã— {} Â· {}",
                             project.width,
                             project.height,
                             rate_label(project.rate_num, project.rate_den)
@@ -10839,13 +10939,13 @@ impl Studio {
             .session
             .as_ref()
             .map(|session| session.path().to_owned())
-            .unwrap_or_else(|| "—".to_owned())
+            .unwrap_or_else(|| "â€”".to_owned())
             .into();
         let timeline_name: SharedString = self.timeline().name.as_str().into();
         editor.set_project_name(self.project_name.as_str().into());
         editor.set_project_folder(folder.clone());
         editor.set_timeline_name(timeline_name.clone());
-        editor.set_project_output(format!("{width} × {height}").into());
+        editor.set_project_output(format!("{width} Ã— {height}").into());
         editor.set_project_rate(format!("{:.2} fps", self.frame_rate()).into());
         editor.set_project_duration(frames_timecode(self.duration(), self.frame_rate()).into());
         editor.set_count_media(self.project().media.len() as i32);
@@ -11409,7 +11509,7 @@ impl Studio {
                 ),
                 rule(),
                 // The last row is each platform's own word for leaving:
-                // Close Window on a Mac, where ⌘W is it; Exit on Windows,
+                // Close Window on a Mac, where âŒ˜W is it; Exit on Windows,
                 // where Alt+F4 is; Quit on Linux, with Ctrl+Q. Off the Mac
                 // Ctrl+W closes the document instead, which is the project.
                 row(
@@ -11708,7 +11808,7 @@ impl Studio {
         self.request_preview();
     }
 
-    // ── the keyboard, and the menu's verbs ──
+    // â”€â”€ the keyboard, and the menu's verbs â”€â”€
 
     /// A chord from the window's key table; see `Editor.shortcut`. The view
     /// chords - zoom, the playhead's ends, the sheets - go through the app
@@ -11748,7 +11848,7 @@ impl Studio {
                 self.selection.clear();
                 self.transition_selected = None;
             }
-            // ⇧⌫, from the key table; plain ⌫ comes in as its own callback.
+            // â‡§âŒ«, from the key table; plain âŒ« comes in as its own callback.
             "ripple-delete" => self.ripple_delete_selected(),
             // Copy takes the whole selection; see `copy_clips`.
             "copy" => self.copy_clips(None),
@@ -12288,7 +12388,7 @@ mod tests {
     fn a_colour_knob_is_a_swatch() {
         use nixxcut_project::model::AppliedFilter;
         let mut link = AppliedFilter::new("nixxcut.chroma-key");
-        let (_, knobs) = chain_rows(std::slice::from_ref(&link));
+        let (_, knobs) = chain_rows(std::slice::from_ref(&link), true, None);
         assert!(knobs.iter().all(|knob| knob.key != "color"), "no slider");
         assert!(knobs.iter().any(|knob| knob.key == "similarity"));
         let colours = chain_colours(std::slice::from_ref(&link));
@@ -12302,6 +12402,27 @@ mod tests {
         link.params.insert("color".to_owned(), packed(blue));
         assert_eq!(link.params["color"], f64::from(0x0047_bbffu32));
         assert_eq!(chain_colours(&[link])[0].value, blue);
+    }
+
+    /// A keyed chain knob shows its ride at the playhead - the value
+    /// between its keys and whether a key is under it either side - and
+    /// the sound chain claims none of that, its keys living on the other.
+    #[test]
+    fn a_chain_knob_with_keys_shows_its_ride_at_the_playhead() {
+        use nixxcut_project::model::{AppliedFilter, KeyEase};
+        let mut link = AppliedFilter::new("nixxcut.chroma-key");
+        link.set_key("similarity", 0.0, 10.0, KeyEase::LINEAR);
+        link.set_key("similarity", 1.0, 30.0, KeyEase::LINEAR);
+        let knob = |keyable: bool| {
+            let (_, knobs) = chain_rows(std::slice::from_ref(&link), keyable, Some(0.5));
+            knobs.into_iter().find(|knob| knob.key == "similarity")
+        };
+        let knob = knob(true).expect("the knob is drawn");
+        assert!(knob.keyable && knob.keyed && !knob.here);
+        assert!(knob.prev && knob.next, "a key either side");
+        assert!((knob.value - 20.0).abs() < 1e-3, "halfway along the ride");
+        let knob = knob(false).expect("the knob is drawn");
+        assert!(!knob.keyable && !knob.keyed, "the sound chain takes no keys");
     }
 
     /// A typed frame is even on both sides and inside the limits.
@@ -12393,7 +12514,7 @@ mod tests {
 
     /// Turned a quarter, a wide box stands tall: a point that was inside
     /// along the width is outside, and one above the old top edge is inside.
-    /// The test is in pixels, which is where the turn happens — a fraction
+    /// The test is in pixels, which is where the turn happens â€” a fraction
     /// across is not the same distance as a fraction down.
     #[test]
     fn footprint_turns_in_pixels() {

@@ -146,10 +146,11 @@ export struct AppliedParamData {
     default-value: float,
     value: float,
     fmt: ParamFormat,
-    /// The knob can carry keys - the Adjust panel's can, a chain's cannot
-    /// yet - and, when it can, the same four facts a ClipKeyData holds:
-    /// it rides at all, a key sits under the playhead, and there is one
-    /// behind or ahead to step to.
+    /// The knob can carry keys - the Adjust panel's and the picture chain's
+    /// can; the sound chain's cannot, its keys living on the other chain -
+    /// and, when it can, the same four facts a ClipKeyData holds: it rides
+    /// at all, a key sits under the playhead, and there is one behind or
+    /// ahead to step to.
     keyable: bool,
     keyed: bool,
     here: bool,
@@ -241,6 +242,10 @@ export component PresetStack inherits VerticalLayout {
     callback remove(index: int);
     /// One knob moved. The value lands on the echo; `commit` makes it real.
     callback set-param(index: int, key: string, value: float);
+    /// A knob's diamond pressed or its chevrons stepped: the link at
+    /// `index`, its own knob `key` - the global says nothing about a link.
+    callback toggle-key(index: int, key: string);
+    callback step-key(index: int, key: string, delta: int);
     /// A colour knob picked, likewise.
     callback set-colour(index: int, key: string, value: color);
     /// A curve's point moved, or put down when `point` is -1, or taken off.
@@ -401,6 +406,22 @@ export component PresetStack inherits VerticalLayout {
                                 fmt: p.fmt;
                                 unit: p.unit;
                                 enabled: item.on;
+                                keyable: p.keyable;
+                                key-name: p.key;
+                                key-external: true;
+                                key-state: {
+                                    field: ClipField.scale,
+                                    keyed: p.keyed,
+                                    here: p.here,
+                                    prev: p.prev,
+                                    next: p.next,
+                                };
+                                toggle-key => {
+                                    root.toggle-key(index, p.key);
+                                }
+                                step-key(delta) => {
+                                    root.step-key(index, p.key, delta);
+                                }
                                 changed(v) => {
                                     root.set-param(index, p.key, v);
                                     root.commit();
