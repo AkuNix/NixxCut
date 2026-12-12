@@ -35,6 +35,8 @@ pub enum ExportMsg {
     NameEdited(String),
     RateChanged(i32),
     CodecChanged(i32),
+    /// The file's container: MP4, MOV or WebM.
+    ContainerChanged(i32),
     TenBitChanged(bool),
     /// For an HDR timeline: written HDR (true), or tone-mapped to SDR.
     HdrChanged(bool),
@@ -78,6 +80,8 @@ pub struct ExportPane {
     pub custom: bool,
     /// Index into `VideoCodec::ALL`.
     pub codec: usize,
+    /// Index into the containers: MP4, MOV, WebM.
+    pub container: usize,
     pub ten_bit: bool,
     /// An HDR timeline written tone-mapped to SDR rather than as it is.
     pub sdr: bool,
@@ -110,6 +114,7 @@ impl Default for ExportPane {
             rate: 0,
             custom: false,
             codec: 0,
+            container: 0,
             ten_bit: false,
             sdr: false,
             bitrate: 8000,
@@ -150,6 +155,16 @@ impl ExportPane {
                 let index = (index.max(0) as usize).min(nixxcut_media::VideoCodec::ALL.len() - 1);
                 if nixxcut_media::VideoCodec::ALL[index].encodable() {
                     self.codec = index;
+                }
+            }
+            // A WebM file holds AV1; picking it takes the codec with it.
+            ExportMsg::ContainerChanged(index) => {
+                self.container = (index.max(0) as usize).min(2);
+                if self.container == 2 {
+                    self.codec = nixxcut_media::VideoCodec::ALL
+                        .iter()
+                        .position(|codec| *codec == nixxcut_media::VideoCodec::Av1)
+                        .unwrap_or(0);
                 }
             }
             ExportMsg::TenBitChanged(on) => self.ten_bit = on,
@@ -372,6 +387,15 @@ impl ExportPane {
         }
     }
 
+    /// The extension the chosen container writes.
+    pub fn extension(&self) -> &'static str {
+        match self.container {
+            1 => "mov",
+            2 => "webm",
+            _ => "mp4",
+        }
+    }
+
     /// Whether the file is written HDR: the timeline is, the sheet was
     /// not told to tone-map it to SDR, and the codec an HDR file would be
     /// written in can be written at ten bits here - on a phone it cannot,
@@ -420,7 +444,11 @@ impl ExportPane {
             self.message = t("export.nameNeedsToBeAFileName");
             return;
         };
-        let output = format!("{}/{name}.mp4", self.folder.trim_end_matches('/'));
+        let output = format!(
+            "{}/{name}.{}",
+            self.folder.trim_end_matches('/'),
+            self.extension()
+        );
         // A file already there is replaced once the person has said so:
         // the confirmation sheet asks, and its answer comes back as
         // `Overwrite`. Nothing is written until then; the engine renders
@@ -530,11 +558,12 @@ impl ExportPane {
             // shows, not the app's own that the export writes into.
             // The name as it will be written: trimmed, as `begin` trims it.
             path: match platform::published_folder() {
-                Some(folder) => format!("{folder}/{}.mp4", self.name.trim()),
+                Some(folder) => format!("{folder}/{}.{}", self.name.trim(), self.extension()),
                 None => format!(
-                    "{}/{}.mp4",
+                    "{}/{}.{}",
                     self.folder.trim_end_matches('/'),
-                    self.name.trim()
+                    self.name.trim(),
+                    self.extension()
                 ),
             }
             .into(),
@@ -581,6 +610,14 @@ impl ExportPane {
             h264_encodable: nixxcut_media::VideoCodec::H264.encodable(),
             hevc_encodable: nixxcut_media::VideoCodec::Hevc.encodable(),
             av1_encodable: nixxcut_media::VideoCodec::Av1.encodable(),
+            container: self.container as i32,
+            containers: {
+                let names: Vec<SharedString> = ["MP4", "MOV", "WebM"]
+                    .iter()
+                    .map(|name| (*name).into())
+                    .collect();
+                ModelRc::new(VecModel::from(names))
+            },
             ten_bit: self.ten_bit,
             hdr_timeline: studio.timeline().video.color_space.is_hdr(),
             hdr: self.hdr(studio),

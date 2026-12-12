@@ -32,6 +32,18 @@ pub trait FrameSink {
     fn finish(&mut self) -> Result<()>;
 }
 
+/// Whether the file is one of the MOV family: the muxers that take
+/// `movflags`. A WebM header refuses the option.
+pub(crate) fn mov_family(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|extension| extension.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("mp4" | "m4v" | "mov")
+    )
+}
+
 /// The codecs an export can be asked for, by the name of the standard, not
 /// of an encoder: which encoder makes it is the platform's business - see
 /// [`VideoCodec::encoders`].
@@ -1275,9 +1287,14 @@ impl Encoder {
                 }
             }
         }
-        output
-            .write_header_with(ffmpeg::dict! { "movflags" => "+faststart" })
-            .map_err(|error| ffi::fail("write header", path, error))?;
+        let header = if mov_family(path) {
+            output
+                .write_header_with(ffmpeg::dict! { "movflags" => "+faststart" })
+                .map(|_| ())
+        } else {
+            output.write_header()
+        };
+        header.map_err(|error| ffi::fail("write header", path, error))?;
         let stream_time_base = output
             .stream(0)
             .map(|stream| stream.time_base())

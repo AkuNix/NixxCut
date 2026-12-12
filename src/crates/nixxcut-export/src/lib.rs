@@ -1066,6 +1066,46 @@ fn ride(
     true
 }
 
+/// The container the output's name asks for. The codec and the sound follow
+/// it: WebM holds AV1 and Opus, MP4 and MOV hold the standards they always
+/// have.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Container {
+    Mp4,
+    Mov,
+    Webm,
+}
+
+impl Container {
+    fn of(path: std::path::PathBuf) -> Self {
+        match path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Some("mov") => Container::Mov,
+            Some("webm") => Container::Webm,
+            _ => Container::Mp4,
+        }
+    }
+
+    fn extension(self) -> &'static str {
+        match self {
+            Container::Mp4 => "mp4",
+            Container::Mov => "mov",
+            Container::Webm => "webm",
+        }
+    }
+
+    fn sound(self) -> audio::AudioCodec {
+        match self {
+            Container::Webm => audio::AudioCodec::Opus,
+            _ => audio::AudioCodec::Aac,
+        }
+    }
+}
+
 /// Renders `request` and returns the path written, drawing on a device of
 /// its own; [`render_on`] draws on one the caller lends.
 pub fn render(request: &ExportRequest, reporter: Reporter<'_>) -> Result<String, String> {
@@ -1118,6 +1158,10 @@ pub fn render_on(
         ));
     }
     let output = PathBuf::from(&request.output);
+    let container = Container::of(output.clone());
+    if container == Container::Webm && request.codec != VideoCodec::Av1 {
+        return Err("a WebM file holds AV1: choose AV1, or write an MP4 or MOV file".to_owned());
+    }
 
     // Transitions become overlaps, ramps and fade filters before anything
     // else reads the clip list, so the picture and sound paths below never
@@ -1185,9 +1229,17 @@ pub fn render_on(
             directory.display()
         ));
     }
-    let silent = directory.join(format!(".{stem}.nixxcut-video.mp4"));
-    let mixed = directory.join(format!(".{stem}.nixxcut-audio.m4a"));
-    let muxed = directory.join(format!(".{stem}.nixxcut-muxed.mp4"));
+    let extension = container.extension();
+    let silent = directory.join(format!(".{stem}.nixxcut-video.{extension}"));
+    let mixed = directory.join(format!(
+        ".{stem}.nixxcut-audio.{}",
+        if container == Container::Webm {
+            "opus"
+        } else {
+            "m4a"
+        }
+    ));
+    let muxed = directory.join(format!(".{stem}.nixxcut-muxed.{extension}"));
 
     // The output path is touched once, by the rename at the end, whichever
     // way the file was made. The mux used to write it directly, and a mux
@@ -1211,7 +1263,8 @@ pub fn render_on(
             reporter.cancelled()?;
             reporter.emit(0, total_frames, "mixing audio");
             let mix: Vec<AudioClip> = sound.iter().flat_map(|clip| audio_pieces(clip)).collect();
-            audio::mix_to_file(&mix, timeline_end, &mixed).map_err(|error| error.to_string())?;
+            audio::mix_to_file_as(&mix, timeline_end, &mixed, container.sound())
+                .map_err(|error| error.to_string())?;
 
             reporter.cancelled()?;
             reporter.emit(total_frames, total_frames, "muxing");

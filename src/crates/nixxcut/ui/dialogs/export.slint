@@ -53,6 +53,9 @@ export struct ExportData {
     h264-encodable: bool,
     hevc-encodable: bool,
     av1-encodable: bool,
+    /// index into the containers: MP4, MOV, WebM
+    container: int,
+    containers: [string],
     ten-bit: bool,
     /// The timeline is HDR, so the file can be written HDR or SDR.
     hdr-timeline: bool,
@@ -273,6 +276,7 @@ component OutputSection inherits DialogSection {
     callback rate-changed(index: int);
     callback bitrate-changed(mbps: float);
     callback codec-changed(index: int);
+    callback container-changed(index: int);
     callback ten-bit-changed(on: bool);
     callback hdr-changed(on: bool);
 
@@ -317,11 +321,39 @@ component OutputSection inherits DialogSection {
         }
     }
 
+    // The container: what the file is, before what is in it. A WebM file
+    // holds AV1 and Opus, so the codec row under it says AV1 alone.
+    DialogRow {
+        label: I18n.t("export.format");
+        Select {
+            current: root.data.container;
+            options: root.data.containers;
+            details: [
+                I18n.t("export.playsEverywhere"),
+                I18n.t("export.forAppleApps"),
+                I18n.t("export.forTheWeb"),
+            ];
+            changed(index) => { root.container-changed(index); }
+        }
+    }
+
     // The standard, not the encoder: which encoder makes it is the
     // platform's business, and the Format line says when the hardware
     // one will. H.264 is left out of an HDR file, which it does not
     // carry.
-    if !root.data.hdr: DialogRow {
+    if root.data.container == 2: DialogRow {
+        label: I18n.t("export.codec");
+        Select {
+            current: 0;
+            options: ["AV1"];
+            details: [
+                root.data.av1-encodable ? I18n.t("export.smallest") : I18n.t("export.notOnThisDevice"),
+            ];
+            changed(index) => { root.codec-changed(2); }
+        }
+    }
+
+    if !root.data.hdr && root.data.container != 2: DialogRow {
         label: I18n.t("export.codec");
         Select {
             current: root.data.codec;
@@ -335,7 +367,7 @@ component OutputSection inherits DialogSection {
         }
     }
 
-    if root.data.hdr: DialogRow {
+    if root.data.hdr && root.data.container != 2: DialogRow {
         label: I18n.t("export.codec");
         Select {
             current: root.data.codec - 1;
@@ -564,6 +596,7 @@ export component ExportDialog inherits Rectangle {
     callback browse();
     callback rate-changed(index: int);
     callback codec-changed(index: int);
+    callback container-changed(index: int);
     callback ten-bit-changed(on: bool);
     callback hdr-changed(on: bool);
     callback bitrate-changed(mbps: float);
@@ -701,6 +734,7 @@ export component ExportDialog inherits Rectangle {
                             bitrate-changed(mbps) => { root.bitrate-changed(mbps); }
                             rate-changed(index) => { root.rate-changed(index); }
                             codec-changed(index) => { root.codec-changed(index); }
+                            container-changed(index) => { root.container-changed(index); }
                             ten-bit-changed(on) => { root.ten-bit-changed(on); }
                             hdr-changed(on) => { root.hdr-changed(on); }
                         }
@@ -740,6 +774,7 @@ export component ExportDialog inherits Rectangle {
                                 bitrate-changed(mbps) => { root.bitrate-changed(mbps); }
                                 rate-changed(index) => { root.rate-changed(index); }
                                 codec-changed(index) => { root.codec-changed(index); }
+                            container-changed(index) => { root.container-changed(index); }
                                 ten-bit-changed(on) => { root.ten-bit-changed(on); }
                                 hdr-changed(on) => { root.hdr-changed(on); }
                             }
@@ -774,6 +809,7 @@ export component ExportDialog inherits Rectangle {
                                 bitrate-changed(mbps) => { root.bitrate-changed(mbps); }
                                 rate-changed(index) => { root.rate-changed(index); }
                                 codec-changed(index) => { root.codec-changed(index); }
+                            container-changed(index) => { root.container-changed(index); }
                                 ten-bit-changed(on) => { root.ten-bit-changed(on); }
                                 hdr-changed(on) => { root.hdr-changed(on); }
                             }

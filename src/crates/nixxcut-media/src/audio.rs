@@ -39,6 +39,35 @@ pub fn clamp_speed(speed: f64) -> f64 {
     speed.clamp(*SPEED_RANGE.start(), *SPEED_RANGE.end())
 }
 
+/// The sound codecs an export can be mixed into: the container decides.
+/// AAC goes in MP4 and MOV; Opus, which WebM carries, in WebM.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum AudioCodec {
+    /// AAC: what MP4 and MOV carry, and every player opens.
+    #[default]
+    Aac,
+    /// Opus: what WebM carries; better at the same bitrate.
+    Opus,
+}
+
+impl AudioCodec {
+    /// The name a request stores, and the one a label spells.
+    pub fn name(self) -> &'static str {
+        match self {
+            AudioCodec::Aac => "aac",
+            AudioCodec::Opus => "opus",
+        }
+    }
+
+    /// The FFmpeg encoder that makes it. Opus's own is the Xiph one.
+    fn encoder(self) -> &'static str {
+        match self {
+            AudioCodec::Aac => "aac",
+            AudioCodec::Opus => "libopus",
+        }
+    }
+}
+
 /// One audible clip, in timeline terms.
 #[derive(Clone, Debug)]
 pub struct AudioClip {
@@ -369,6 +398,16 @@ impl MixInput {
 ///
 /// Every clip's file must contain an audio stream; see [`mix_graph`].
 pub fn mix_to_file(clips: &[AudioClip], duration: f64, destination: &Path) -> Result<()> {
+    mix_to_file_as(clips, duration, destination, AudioCodec::Aac)
+}
+
+/// [`mix_to_file`], into the sound codec the container needs.
+pub fn mix_to_file_as(
+    clips: &[AudioClip],
+    duration: f64,
+    destination: &Path,
+    sound: AudioCodec,
+) -> Result<()> {
     ffi::init();
     // A bad chain is refused before any file is opened.
     for clip in clips {
@@ -475,9 +514,18 @@ pub fn mix_to_file(clips: &[AudioClip], duration: f64, destination: &Path) -> Re
         .map_err(|error| ffi::fail("buffer sink", destination, error))?;
 
     // The plan's `[out]` lands on the encoder's own format before the sink.
+    // AAC takes planar float; Opus's libopus takes packed float (or
+    // 16-bit), so the graph converts into whichever the encoder wants.
+    let (sound_format, sound_format_name) = match sound {
+        AudioCodec::Opus => (
+            Sample::F32(ffmpeg::util::format::sample::Type::Packed),
+            "flt",
+        ),
+        AudioCodec::Aac => (MIX_FORMAT, "fltp"),
+    };
     let graph_spec = mix_graph_from(clips, &leads)?;
     let spec = format!(
-        "{graph_spec};[out]aformat=sample_fmts=fltp:sample_rates={MIX_RATE}:channel_layouts=stereo[sink]"
+        "{graph_spec};[out]aformat=sample_fmts={sound_format_name}:sample_rates={MIX_RATE}:channel_layouts=stereo[sink]"
     );
     let mut parser = graph
         .input("sink", 0)
@@ -495,9 +543,9 @@ pub fn mix_to_file(clips: &[AudioClip], duration: f64, destination: &Path) -> Re
         .map_err(|error| ffi::fail("filter graph", destination, error))?;
 
     // The encoder, and the file it writes into.
-    let codec = encoder::find_by_name("aac").ok_or_else(|| Error::Missing {
+    let codec = encoder::find_by_name(sound.encoder()).ok_or_else(|| Error::Missing {
         what: "encoder",
-        name: "aac".to_owned(),
+        name: sound.encoder().to_owned(),
     })?;
     let mut output = ffmpeg::format::output(destination)
         .map_err(|error| ffi::fail("create", destination, error))?;
@@ -510,7 +558,7 @@ pub fn mix_to_file(clips: &[AudioClip], duration: f64, destination: &Path) -> Re
         .audio()
         .map_err(|error| ffi::fail("audio encoder", destination, error))?;
     audio.set_rate(MIX_RATE as i32);
-    audio.set_format(MIX_FORMAT);
+    audio.set_format(sound_format);
     audio.set_ch_layout(ChannelLayout::STEREO);
     audio.set_bit_rate(192_000);
     audio.set_time_base(ffmpeg::Rational::new(1, MIX_RATE as i32));
@@ -713,8 +761,13 @@ pub fn mux(video: &Path, audio: &Path, output: &Path) -> Result<()> {
         stream.set_parameters(audio_stream.parameters());
         stream.set_time_base(audio_tb);
     }
-    out.write_header_with(ffmpeg::dict! { "movflags" => "+faststart" })
-        .map_err(|error| ffi::fail("write header", output, error))?;
+    let header = if crate::encode::mov_family(output) {
+        out.write_header_with(ffmpeg::dict! { "movflags" => "+faststart" })
+            .map(|_| ())
+    } else {
+        out.write_header()
+    };
+    header.map_err(|error| ffi::fail("write header", output, error))?;
     let out_video_tb = out
         .stream(0)
         .map(|stream| stream.time_base())
@@ -1138,6 +1191,79 @@ mod tests {
             "the sound is there too, not {} packets",
             counts[1]
         );
+    }
+
+    /// A WebM file is AV1 and Opus: the container's own pair, not H.264 and
+    /// AAC under another extension.
+    #[test]
+    fn a_webm_file_carries_av1_and_opus() {
+        use crate::{EncodeOptions, Encoder, FrameSink, VideoCodec};
+        use nixxcut_core::frame::Frame;
+        use nixxcut_core::time::FrameRate;
+
+        if !VideoCodec::Av1.available() {
+            return; // no AV1 encoder here
+        }
+        let dir = std::env::temp_dir();
+        let video = dir.join("nixxcut-webm-test-picture.webm");
+        let source_audio = dir.join("nixxcut-webm-test-source.m4a");
+        let sound = dir.join("nixxcut-webm-test-sound.opus");
+        let output = dir.join("nixxcut-webm-test-joined.webm");
+
+        let mut encoder = Encoder::create(
+            &video,
+            64,
+            36,
+            FrameRate::THIRTY,
+            &EncodeOptions {
+                codec: VideoCodec::Av1,
+                ..EncodeOptions::default()
+            },
+        )
+        .expect("the linked FFmpeg encodes av1");
+        let frame = Frame::black(64, 36);
+        for _ in 0..30 {
+            encoder.write_frame(&frame).expect("writes");
+        }
+        encoder.finish().expect("finishes");
+
+        silent_aac(&source_audio, 1.0);
+        let piece = AudioClip {
+            path: source_audio.clone(),
+            stream: None,
+            start: 0.0,
+            duration: 1.0,
+            source_start: 0.0,
+            speed: 1.0,
+            preserve_pitch: true,
+            volume: 1.0,
+            volume_curve: Track::default(),
+            fade_in: 0.0,
+            fade_out: 0.0,
+            filter_chain: String::new(),
+        };
+        mix_to_file_as(&[piece], 1.0, &sound, AudioCodec::Opus).expect("mixes opus");
+        mux(&video, &sound, &output).expect("muxes a webm");
+
+        let input = ffmpeg::format::input(&output).expect("opens");
+        assert!(
+            input.format().name().contains("webm"),
+            "the container is {}, not webm",
+            input.format().name()
+        );
+        let audio = input
+            .streams()
+            .best(ffmpeg::media::Type::Audio)
+            .expect("the webm has sound")
+            .parameters()
+            .id();
+        assert_eq!(audio, ffmpeg::codec::Id::OPUS, "the sound is opus");
+        drop(input);
+
+        let _ = std::fs::remove_file(&video);
+        let _ = std::fs::remove_file(&source_audio);
+        let _ = std::fs::remove_file(&sound);
+        let _ = std::fs::remove_file(&output);
     }
 
     /// A trimmed clip's mix ends when the timeline does. Two pieces of one

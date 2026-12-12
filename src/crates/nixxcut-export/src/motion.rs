@@ -121,6 +121,11 @@ fn values_of(motion: &TitleMotion) -> BTreeMap<String, f64> {
 
 /// The shader's body: it declares `Params` and `effect`, and the host's
 /// prelude supplies the frame, the picture and the reveal map.
+///
+/// ponytail: the pivot is the frame's centre. A pass sees the composited
+/// picture, not the title's own box, so an off-centre title orbits a little
+/// when it spins; at the angles allowed here (≤6°) that error is under 1% of
+/// the frame. Give the pass the title's box if a future move needs more.
 const BODY: &str = r#"
 struct Params {
     enter_kind: f32,
